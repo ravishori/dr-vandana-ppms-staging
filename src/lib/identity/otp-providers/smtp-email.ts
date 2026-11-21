@@ -38,6 +38,7 @@ export function createSmtpEmailOtpProvider(input: {
             sent.reason === "not_configured"
               ? "smtp_not_configured"
               : "smtp_provider_error",
+          errorClass: sent.errorClass,
         });
         return {
           ok: false,

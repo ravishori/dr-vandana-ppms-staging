@@ -21,6 +21,7 @@ import {
   isTwilioSmsOtpConfigured,
 } from "@/lib/identity/otp-providers/twilio-sms-config";
 import { getSmtpConfigurationStatus } from "@/config/appointment-email";
+import { evaluateIdentityRateLimitReadiness } from "@/config/rate-limit-readiness";
 import {
   resolveEmailProviderMode,
   resolveWhatsAppProviderMode,
@@ -182,6 +183,17 @@ export function evaluateProductionReadinessGates(
       evidence: smtpConfigured
         ? `${getSmtpConfigurationStatus().status}; production delivery, SPF/DKIM/DMARC, and bounce handling unverified; Gmail requires App Password`
         : `${getSmtpConfigurationStatus().status}`,
+    },
+    {
+      gate: "identity rate limit store (Upstash)",
+      status:
+        evaluateIdentityRateLimitReadiness().status === "READY"
+          ? "BLOCKED"
+          : evaluateIdentityRateLimitReadiness().status === "NOT_REQUIRED"
+            ? "NOT CONFIGURED"
+            : "FAIL",
+      category: "CONFIGURATION",
+      evidence: `${evaluateIdentityRateLimitReadiness().message} Connectivity and shared limits across instances still need a live check on the hosted stack.`,
     },
     {
       gate: "SMTP production identity",

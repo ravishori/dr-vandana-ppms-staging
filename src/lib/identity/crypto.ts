@@ -37,7 +37,8 @@ export type HashPurpose =
   | "ip"
   | "user-agent"
   | "booking-idempotency"
-  | "fresh-password-grant";
+  | "fresh-password-grant"
+  | "rate-limit-key";
 
 export function hashWithSecret(
   purpose: HashPurpose,

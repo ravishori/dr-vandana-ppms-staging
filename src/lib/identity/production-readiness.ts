@@ -8,6 +8,7 @@ import {
   resolveOtpProviderMode,
   type IdentityRuntimeConfig,
 } from "@/lib/identity/config";
+import { evaluateIdentityRateLimitReadiness } from "@/config/rate-limit-readiness";
 import { isMfaKeyUsable } from "@/lib/identity/crypto";
 import { isTwilioSmsOtpConfigured } from "@/lib/identity/otp-providers/twilio-sms-config";
 
@@ -24,6 +25,8 @@ export type IdentityProductionGateReport = {
   patientRegistrationRuntimeAllowed: GateAnswer;
   privilegedProvisioningAllowed: GateAnswer;
   otpVendorAdapterImplemented: GateAnswer;
+  /** Production builds only: Upstash store, credentials and session secret are configured. */
+  identityRateLimitReady: GateAnswer;
 };
 
 function yn(value: boolean): GateAnswer {
@@ -73,6 +76,7 @@ export function evaluateIdentityProductionGates(
     ),
     privilegedProvisioningAllowed: yn(isPrivilegedProvisionAllowed(config)),
     otpVendorAdapterImplemented: yn(OTP_VENDOR_ADAPTER_IMPLEMENTED),
+    identityRateLimitReady: yn(evaluateIdentityRateLimitReadiness().status !== "MISCONFIGURED"),
   };
 }
 
@@ -90,5 +94,6 @@ export function formatIdentityProductionGates(
     `Patient registration runtime allowed: ${report.patientRegistrationRuntimeAllowed}`,
     `Privileged provisioning allowed: ${report.privilegedProvisioningAllowed}`,
     `OTP vendor adapter implemented: ${report.otpVendorAdapterImplemented}`,
+    `Identity rate limit store ready: ${report.identityRateLimitReady}`,
   ].join("\n");
 }

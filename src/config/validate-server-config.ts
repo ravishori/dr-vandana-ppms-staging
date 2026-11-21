@@ -12,6 +12,7 @@ import {
   assertRuntimeEnvironmentSafe,
   runtimeEnvironmentProblems,
 } from "@/config/runtime-environment";
+import { evaluateIdentityRateLimitReadiness } from "@/config/rate-limit-readiness";
 import { logStructured } from "@/lib/observability/logger";
 
 /**
@@ -62,6 +63,16 @@ export function validateServerConfigAtStartup(): void {
         source: "CONFIGURATION",
         message:
           "ERROR_NOTIFY_EMAIL is missing while error email alerts are enabled.",
+        operation: "validateServerConfigAtStartup",
+      });
+    }
+
+    const identityRateLimit = evaluateIdentityRateLimitReadiness();
+    if (identityRateLimit.status === "MISCONFIGURED") {
+      logStructured("ERROR", {
+        code: "IDENTITY_RATE_LIMIT_UNAVAILABLE",
+        source: "CONFIGURATION",
+        message: identityRateLimit.message,
         operation: "validateServerConfigAtStartup",
       });
     }

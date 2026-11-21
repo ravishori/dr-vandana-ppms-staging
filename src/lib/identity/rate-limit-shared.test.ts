@@ -5,7 +5,8 @@ import { createIdentityRateLimiter } from "@/lib/identity/rate-limit";
 
 describe("identity rate limiter outside Upstash", () => {
   it("shares counters between instances, so per-request contexts cannot reset the limit", async () => {
-    const saved = { STORE: process.env.APPOINTMENT_RATE_LIMIT_STORE };
+    const saved = { STORE: process.env.APPOINTMENT_RATE_LIMIT_STORE, SECRET: process.env.AUTH_SESSION_SECRET };
+    process.env.AUTH_SESSION_SECRET = "shared-limiter-test-secret-0123456789abcdef";
     delete process.env.APPOINTMENT_RATE_LIMIT_STORE;
     try {
       const key = `shared-test:${Date.now()}`;
@@ -18,6 +19,8 @@ describe("identity rate limiter outside Upstash", () => {
       assert.equal((await createIdentityRateLimiter().consume(key, 3, 60_000)).allowed, false);
     } finally {
       if (saved.STORE !== undefined) process.env.APPOINTMENT_RATE_LIMIT_STORE = saved.STORE;
+      if (saved.SECRET === undefined) delete process.env.AUTH_SESSION_SECRET;
+      else process.env.AUTH_SESSION_SECRET = saved.SECRET;
     }
   });
 });

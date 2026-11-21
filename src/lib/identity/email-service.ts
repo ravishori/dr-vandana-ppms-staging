@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 
 import { getSmtpTransportConfig } from "@/config/appointment-email";
 import { escapeHtml } from "@/lib/email/html-escape";
+import { classifySmtpError, type SmtpErrorClass } from "@/lib/identity/smtp-error";
 import { logStructured } from "@/lib/observability/logger";
 
 export type IdentityEmailMessage = {
@@ -13,7 +14,12 @@ export type IdentityEmailMessage = {
 
 export type EmailSendResult =
   | { ok: true }
-  | { ok: false; reason: "not_configured" | "provider_error" | "test_only" };
+  | {
+      ok: false;
+      reason: "not_configured" | "provider_error" | "test_only";
+      /** Safe label for operators (see smtp-error.ts). Never contains addresses, codes or secrets. */
+      errorClass?: SmtpErrorClass;
+    };
 
 export type EmailService = {
   send: (message: IdentityEmailMessage) => Promise<EmailSendResult>;
@@ -65,12 +71,14 @@ export function createSmtpEmailService(): EmailService {
           html: message.html,
         });
         return { ok: true };
-      } catch {
+      } catch (error) {
+        const errorClass = classifySmtpError(error);
         logStructured("ERROR", {
           operation: "identityEmailSend",
           errorType: "smtp_provider_error",
+          errorClass,
         });
-        return { ok: false, reason: "provider_error" };
+        return { ok: false, reason: "provider_error", errorClass };
       }
     },
   };

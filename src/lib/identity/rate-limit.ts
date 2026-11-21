@@ -2,7 +2,11 @@ import {
   hasUpstashCredentials,
   resolveAppointmentRateLimitStoreMode,
 } from "@/config/appointment-submission";
-import { enforceUpstashIdentityLimit } from "@/lib/rate-limit/upstash-store";
+import { hashWithSecret } from "@/lib/identity/crypto";
+import {
+  enforceUpstashIdentityLimit,
+  type UpstashLimitResult,
+} from "@/lib/rate-limit/upstash-store";
 
 export type IdentityRateLimitResult =
   | { allowed: true }
@@ -47,35 +51,74 @@ export function createMemoryRateLimiter(options?: {
  */
 const processMemoryLimiter = createMemoryRateLimiter();
 
-export function createIdentityRateLimiter(): IdentityRateLimiter {
-  const memory = processMemoryLimiter;
+const MIN_SECRET_LENGTH = 32;
+const CATEGORY_PATTERN = /^[a-z0-9-]{1,40}$/;
+
+/**
+ * Rate-limit keys carry email addresses, mobile numbers and IP addresses ("login-email:<email>").
+ * They must never reach a third-party store (Upstash) or a log in that form. This keeps the
+ * non-identifying category (for example "login-email") readable and replaces everything else with a
+ * truncated keyed HMAC-SHA-256 of the WHOLE key, using AUTH_SESSION_SECRET with its own purpose
+ * label. The same secret on every instance yields the same key, so limits stay shared; without the
+ * secret the hash cannot be recomputed or looked up from a list of known addresses.
+ * Returns null when no usable secret exists (callers must then refuse, fail-closed).
+ */
+export function privacySafeRateLimitKey(key: string, secret: string | undefined): string | null {
+  if (!secret || secret.length < MIN_SECRET_LENGTH) {
+    return null;
+  }
+  const colon = key.indexOf(":");
+  const category = colon > 0 && CATEGORY_PATTERN.test(key.slice(0, colon)) ? key.slice(0, colon) : "k";
+  return `${category}:${hashWithSecret("rate-limit-key", key, secret).slice(0, 32)}`;
+}
+
+export type IdentityRateLimiterDeps = {
+  /** Defaults to the bounded Upstash identity limiter. */
+  upstash?: (key: string, maxAttempts: number, windowMs: number) => Promise<UpstashLimitResult>;
+  resolveMode?: () => ReturnType<typeof resolveAppointmentRateLimitStoreMode>;
+  hasCredentials?: () => boolean;
+  /** Defaults to AUTH_SESSION_SECRET (identical on every instance). */
+  secret?: () => string | undefined;
+  memory?: IdentityRateLimiter;
+};
+
+const DENY: IdentityRateLimitResult = { allowed: false, retryAfterSeconds: 60 };
+
+export function createIdentityRateLimiter(deps: IdentityRateLimiterDeps = {}): IdentityRateLimiter {
+  const memory = deps.memory ?? processMemoryLimiter;
+  const upstash = deps.upstash ?? enforceUpstashIdentityLimit;
+  const resolveMode = deps.resolveMode ?? (() => resolveAppointmentRateLimitStoreMode());
+  const hasCredentials = deps.hasCredentials ?? (() => hasUpstashCredentials());
+  const secret = deps.secret ?? (() => process.env.AUTH_SESSION_SECRET?.trim());
   return {
     async consume(key, maxAttempts, windowMs) {
-      const mode = resolveAppointmentRateLimitStoreMode();
+      const mode = resolveMode();
       if (mode === "misconfigured") {
-        return { allowed: false, retryAfterSeconds: 60 };
+        return DENY;
+      }
+      const safeKey = privacySafeRateLimitKey(key, secret());
+      if (!safeKey) {
+        return DENY;
       }
       if (mode === "upstash") {
-        if (!hasUpstashCredentials()) {
-          return { allowed: false, retryAfterSeconds: 60 };
+        if (!hasCredentials()) {
+          return DENY;
         }
-        const result = await enforceUpstashIdentityLimit(
-          key,
-          maxAttempts,
-          windowMs,
-        );
+        let result: UpstashLimitResult;
+        try {
+          result = await upstash(safeKey, maxAttempts, windowMs);
+        } catch {
+          return DENY;
+        }
         if (!result.ok) {
-          return { allowed: false, retryAfterSeconds: 60 };
+          return DENY;
         }
         if (!result.allowed) {
-          return {
-            allowed: false,
-            retryAfterSeconds: result.retryAfterSeconds,
-          };
+          return { allowed: false, retryAfterSeconds: result.retryAfterSeconds };
         }
         return { allowed: true };
       }
-      return memory.consume(key, maxAttempts, windowMs);
+      return memory.consume(safeKey, maxAttempts, windowMs);
     },
   };
 }

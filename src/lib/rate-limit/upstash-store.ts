@@ -169,9 +169,58 @@ export async function enforceUpstashErrorReportLimit(
 const identityLimiters = new Map<string, Ratelimit>();
 
 /**
- * Sliding-window limit for identity flows (login, OTP, reset). Additive: copied in
- * shape from Lineage B; the production enquiry and AI limiters are unchanged.
- * Fails closed to the caller via { ok: false }; never logs keys, URLs or tokens.
+ * Identity flows (login, OTP, password reset, fresh-password) use their OWN bounded Redis client.
+ * The shared client used by the public enquiry and AI limiters is unchanged.
+ *
+ * Latency bound: every request is aborted after IDENTITY_UPSTASH_TIMEOUT_MS and retried at most
+ * once, so a limiter call finishes (as a denial) in about 2 x timeout + 100 ms in the worst case.
+ *
+ * Fail-closed: `@upstash/ratelimit` by default resolves `success: true` with reason "timeout" after
+ * 5 seconds, which would silently ALLOW requests while Redis is slow. That internal timer is
+ * disabled (`timeout: 0`) and the abort signal on the client does the bounding instead; any such
+ * "timeout" result is still treated as a store error as a second line of defence.
+ */
+export const IDENTITY_UPSTASH_TIMEOUT_MS = 2000;
+export const IDENTITY_UPSTASH_RETRIES = 1;
+
+let identityRedis: Redis | null = null;
+
+export function createIdentityRedis(options?: {
+  url?: string;
+  token?: string;
+  timeoutMs?: number;
+}): Redis {
+  const url = options?.url ?? process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = options?.token ?? process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) {
+    throw new Error("UPSTASH_CREDENTIALS_MISSING");
+  }
+  const timeoutMs = options?.timeoutMs ?? IDENTITY_UPSTASH_TIMEOUT_MS;
+  return new Redis({
+    url,
+    token,
+    retry: { retries: IDENTITY_UPSTASH_RETRIES, backoff: () => 100 },
+    signal: () => AbortSignal.timeout(timeoutMs),
+  });
+}
+
+function getIdentityRedis(): Redis {
+  if (!identityRedis) {
+    identityRedis = createIdentityRedis();
+  }
+  return identityRedis;
+}
+
+/** Test helper: inject a client (for example one pointed at a fake REST endpoint). */
+export function setIdentityRedisForTests(client: Redis | null): void {
+  identityRedis = client;
+  identityLimiters.clear();
+}
+
+/**
+ * Sliding-window limit for identity flows (login, OTP, reset). Fails closed to the caller via
+ * { ok: false } on any Redis error, timeout or abnormal result; never logs keys, URLs or tokens.
+ * Callers must pass privacy-safe keys (see `privacySafeRateLimitKey` in identity/rate-limit.ts).
  */
 export async function enforceUpstashIdentityLimit(
   key: string,
@@ -184,14 +233,18 @@ export async function enforceUpstashIdentityLimit(
     let limiter = identityLimiters.get(cacheKey);
     if (!limiter) {
       limiter = new Ratelimit({
-        redis: getRedis(),
+        redis: getIdentityRedis(),
         limiter: Ratelimit.slidingWindow(maxAttempts, `${windowSeconds} s`),
         prefix: "drvandana:rl:identity",
         analytics: false,
+        timeout: 0,
       });
       identityLimiters.set(cacheKey, limiter);
     }
     const result = await limiter.limit(key);
+    if (result.reason === "timeout") {
+      throw new Error("UPSTASH_LIMITER_TIMEOUT");
+    }
     if (!result.success) {
       return {
         ok: true,
@@ -212,6 +265,7 @@ export async function enforceUpstashIdentityLimit(
 
 export function resetUpstashClientsForTests(): void {
   identityLimiters.clear();
+  identityRedis = null;
   redisClient = null;
   appointmentBurst = null;
   appointmentWindow = null;

@@ -24,7 +24,8 @@ verified behaviour with unit tests against an in-memory database only.
 | `PSYCHOLOGIST_MFA_MODE` | `password_only` (set explicitly so staging mirrors production) |
 | `PATIENT_REGISTRATION_ENABLED` | `false` |
 | `CLINICAL_ACCESS_ENABLED` | `false` |
-| `OTP_PROVIDER` + SMTP variables | email OTP delivery to the staging mailbox |
+| `OTP_PROVIDER=smtp` + `SMTP_*` | Gmail: `smtp.gmail.com:587` with an App Password (see `GMAIL_SMTP_AND_UPSTASH_SETUP.md`) |
+| `APPOINTMENT_RATE_LIMIT_STORE=upstash`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | required for any production build; `AUTH_SESSION_SECRET` identical on every instance |
 | `IDENTITY_PROVISION_ENABLED` | `true` only while provisioning, then `false` |
 | `APP_BASE_URL` | the staging HTTPS URL |
 
