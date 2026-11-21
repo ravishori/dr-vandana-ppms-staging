@@ -2,6 +2,7 @@ import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
 import { appointmentSubmissionConfig } from "@/config/appointment-submission";
+import { logStructured } from "@/lib/observability/logger";
 
 let redisClient: Redis | null = null;
 let appointmentBurst: Ratelimit | null = null;
@@ -165,7 +166,52 @@ export async function enforceUpstashErrorReportLimit(
 }
 
 /** Test helper — clears cached Redis/ratelimit clients. */
+const identityLimiters = new Map<string, Ratelimit>();
+
+/**
+ * Sliding-window limit for identity flows (login, OTP, reset). Additive: copied in
+ * shape from Lineage B; the production enquiry and AI limiters are unchanged.
+ * Fails closed to the caller via { ok: false }; never logs keys, URLs or tokens.
+ */
+export async function enforceUpstashIdentityLimit(
+  key: string,
+  maxAttempts: number,
+  windowMs: number,
+): Promise<UpstashLimitResult> {
+  try {
+    const windowSeconds = Math.max(1, Math.floor(windowMs / 1000));
+    const cacheKey = `${maxAttempts}:${windowSeconds}`;
+    let limiter = identityLimiters.get(cacheKey);
+    if (!limiter) {
+      limiter = new Ratelimit({
+        redis: getRedis(),
+        limiter: Ratelimit.slidingWindow(maxAttempts, `${windowSeconds} s`),
+        prefix: "drvandana:rl:identity",
+        analytics: false,
+      });
+      identityLimiters.set(cacheKey, limiter);
+    }
+    const result = await limiter.limit(key);
+    if (!result.success) {
+      return {
+        ok: true,
+        allowed: false,
+        retryAfterSeconds: retryAfterSeconds(result.reset),
+      };
+    }
+    return { ok: true, allowed: true };
+  } catch {
+    logStructured("ERROR", {
+      operation: "enforceUpstashIdentityLimit",
+      code: "UPSTASH_STORE_ERROR",
+      source: "CONFIGURATION",
+    });
+    return { ok: false, reason: "store_error" };
+  }
+}
+
 export function resetUpstashClientsForTests(): void {
+  identityLimiters.clear();
   redisClient = null;
   appointmentBurst = null;
   appointmentWindow = null;

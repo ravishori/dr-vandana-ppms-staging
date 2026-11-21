@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node scripts/run-unit-tests.mjs",
+    "db:migrate": "tsx scripts/migrate-identity.ts",
+    "db:provision": "tsx scripts/provision-identity-user.ts",
     "curriculum:qa": "tsx scripts/run-curriculum-qa.ts",
     "knowledge:coverage-report": "tsx scripts/generate-knowledge-coverage-report.ts",
     "typecheck": "tsc --noEmit"
