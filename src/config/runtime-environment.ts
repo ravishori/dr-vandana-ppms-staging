@@ -10,8 +10,9 @@
  *    makes application startup fail. The Phase 2 real-data gate removes this lock.
  *
  * Psychologist MFA mode (component 9):
- *  - `PSYCHOLOGIST_MFA_MODE` is `password_only` (default when unset or empty), `required`
- *    or `deferred`. `password_only` is the approved current release policy: psychologists and
+ *  - `PSYCHOLOGIST_MFA_MODE` is `password_only` (default in local/staging when unset), `required`
+ *    or `deferred`. Hosted production MUST set it explicitly: a missing value stops startup and,
+ *    if startup validation were bypassed, MFA stays required. `password_only` is the approved current policy: psychologists and
  *    patients sign in with email and password. The existing TOTP / recovery-code
  *    implementation is PRESERVED and dormant; setting `required` re-activates it for
  *    psychologists with no rebuild (see docs/ppms/MFA_DORMANT_CAPABILITY.md).
@@ -96,6 +97,14 @@ export function resolvePsychologistMfaMode(env: Env = process.env): Psychologist
   return { requested: "required", valid: false };
 }
 
+/**
+ * Hosted production: a production build (NODE_ENV=production) whose APP_ENVIRONMENT is
+ * production, explicitly or by default. Staging/local builds are not production.
+ */
+export function isHostedProduction(env: Env = process.env): boolean {
+  return env.NODE_ENV === "production" && resolveAppEnvironment(env).environment === "production";
+}
+
 /** Reasons a `deferred` request is not permitted in this environment (empty = permitted). */
 export function psychologistMfaDeferralBlockers(env: Env = process.env): string[] {
   const blockers: string[] = [];
@@ -117,6 +126,11 @@ export function psychologistMfaDeferralBlockers(env: Env = process.env): string[
 /** The mode actually applied: `deferred` only for a valid request with no blockers. */
 export function effectivePsychologistMfaMode(env: Env = process.env): PsychologistMfaMode {
   const resolved = resolvePsychologistMfaMode(env);
+  const explicit = Boolean(env.PSYCHOLOGIST_MFA_MODE?.trim());
+  // Hosted production never falls back to a default: a missing setting means MFA stays required.
+  if (!explicit && isHostedProduction(env)) {
+    return "required";
+  }
   if (resolved.valid && resolved.requested === "password_only") {
     return "password_only";
   }
@@ -190,6 +204,14 @@ export function runtimeEnvironmentProblems(env: Env = process.env): RuntimeEnvir
     });
   }
   const mfa = resolvePsychologistMfaMode(env);
+  if (isHostedProduction(env) && !env.PSYCHOLOGIST_MFA_MODE?.trim()) {
+    problems.push({
+      severity: "ERROR",
+      code: "PSYCHOLOGIST_MFA_MODE_REQUIRED_IN_PRODUCTION",
+      message:
+        "Production must set PSYCHOLOGIST_MFA_MODE explicitly (approved current mode: password_only).",
+    });
+  }
   if (!mfa.valid) {
     problems.push({
       severity: "ERROR",

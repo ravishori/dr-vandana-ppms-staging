@@ -165,7 +165,7 @@ describe("authentication simplification (email and password, no routine MFA)", (
       const now = w.ctx.now().getTime();
       const cases: [string, string, "PSYCHOLOGIST" | "PATIENT", boolean, number, number][] = [
         [PSY_EMAIL, "203.0.113.11", "PSYCHOLOGIST", false, 30 * MIN, 8 * HOUR],
-        [PSY_EMAIL, "203.0.113.12", "PSYCHOLOGIST", true, 24 * HOUR, 7 * DAY],
+        [PSY_EMAIL, "203.0.113.12", "PSYCHOLOGIST", true, 8 * HOUR, 24 * HOUR],
         [PATIENT_EMAIL, "203.0.113.13", "PATIENT", false, 12 * HOUR, 24 * HOUR],
         [PATIENT_EMAIL, "203.0.113.14", "PATIENT", true, 7 * DAY, 30 * DAY],
       ];
@@ -180,37 +180,47 @@ describe("authentication simplification (email and password, no routine MFA)", (
       }
     });
 
-    it("enforces idle expiry, keeps Remember Me policy on activity, and enforces absolute expiry", async () => {
-      const w = await world();
-      await psychologist(w);
-      const standard = await login(w, { email: PSY_EMAIL, password: PASSWORD, ip: "203.0.113.21", expectedRole: "PSYCHOLOGIST" });
-      const remembered = await login(w, { email: PSY_EMAIL, password: PASSWORD, ip: "203.0.113.22", expectedRole: "PSYCHOLOGIST", rememberMe: true });
-      assert.ok(standard.ok && remembered.ok);
-      if (!standard.ok || !remembered.ok) return;
+    const COMBOS: [string, string, "PSYCHOLOGIST" | "PATIENT", boolean, number, number][] = [
+      ["psychologist standard", PSY_EMAIL, "PSYCHOLOGIST", false, 30 * MIN, 8 * HOUR],
+      ["psychologist remember", PSY_EMAIL, "PSYCHOLOGIST", true, 8 * HOUR, 24 * HOUR],
+      ["patient standard", PATIENT_EMAIL, "PATIENT", false, 12 * HOUR, 24 * HOUR],
+      ["patient remember", PATIENT_EMAIL, "PATIENT", true, 7 * DAY, 30 * DAY],
+    ];
 
-      w.advanceMs(31 * MIN);
-      assert.equal(await readSession(w.ctx, standard.token), null, "standard idle expiry");
-      assert.ok(await readSession(w.ctx, remembered.token), "remembered survives 31 minutes");
+    for (const [name, email, role, rememberMe, idle, absolute] of COMBOS) {
+      it(`${name}: idle expiry (${idle / MIN} min) is enforced server-side`, async () => {
+        const w = await world();
+        await psychologist(w);
+        await patient(w);
+        const r = await login(w, { email, password: PASSWORD, ip: "203.0.113.50", expectedRole: role, rememberMe });
+        assert.ok(r.ok);
+        if (!r.ok) return;
+        w.advanceMs(idle - MIN);
+        assert.ok(await readSession(w.ctx, r.token), "alive just inside the idle window");
+        w.advanceMs(idle + MIN);
+        assert.equal(await readSession(w.ctx, r.token), null, "expired after a full idle period without activity");
+      });
 
-      // Activity slides the idle window by the remembered idle period, never past the absolute limit.
-      w.advanceMs(23 * HOUR);
-      assert.ok(await readSession(w.ctx, remembered.token), "active within 24h idle");
-      w.advanceMs(25 * HOUR);
-      assert.equal(await readSession(w.ctx, remembered.token), null, "remembered idle expiry");
-
-      const again = await login(w, { email: PSY_EMAIL, password: PASSWORD, ip: "203.0.113.23", expectedRole: "PSYCHOLOGIST", rememberMe: true });
-      assert.ok(again.ok);
-      if (!again.ok) return;
-      for (let day = 0; day < 6; day += 1) {
-        w.advanceMs(23 * HOUR);
-        assert.ok(await readSession(w.ctx, again.token), `day ${day}`);
-      }
-      // 6 x 23h = 138h elapsed; the idle window would allow more, but 7 days (168h) is absolute.
-      w.advanceMs(23 * HOUR);
-      assert.ok(await readSession(w.ctx, again.token), "161h: still inside the absolute limit");
-      w.advanceMs(8 * HOUR);
-      assert.equal(await readSession(w.ctx, again.token), null, "169h: absolute expiry after 7 days");
-    });
+      it(`${name}: absolute expiry (${absolute / HOUR} h) holds even with continuous activity`, async () => {
+        const w = await world();
+        await psychologist(w);
+        await patient(w);
+        const r = await login(w, { email, password: PASSWORD, ip: "203.0.113.51", expectedRole: role, rememberMe });
+        assert.ok(r.ok);
+        if (!r.ok) return;
+        const step = idle - MIN;
+        let elapsed = 0;
+        while (elapsed + step < absolute - MIN) {
+          w.advanceMs(step);
+          elapsed += step;
+          assert.ok(await readSession(w.ctx, r.token), `active at ${elapsed / MIN} min`);
+        }
+        w.advanceMs(absolute - MIN - elapsed);
+        assert.ok(await readSession(w.ctx, r.token), "alive one minute before the absolute limit");
+        w.advanceMs(2 * MIN);
+        assert.equal(await readSession(w.ctx, r.token), null, "dead after the absolute limit despite activity");
+      });
+    }
 
     it("rotates the session: signing in revokes the session the browser already held", async () => {
       const w = await world();

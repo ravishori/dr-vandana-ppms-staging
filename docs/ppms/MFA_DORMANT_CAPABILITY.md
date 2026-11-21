@@ -1,14 +1,15 @@
 # PPMS – MFA: preserved, dormant, ready for activation
 
 **Status:** MFA development is *paused, not cancelled.* The release policy is email + password for
-psychologists and patients (`PSYCHOLOGIST_MFA_MODE=password_only`, the default). The existing MFA
+psychologists and patients (`PSYCHOLOGIST_MFA_MODE=password_only`, which hosted production must set explicitly). The existing MFA
 implementation is intact, tested and can be activated by configuration.
 
 ## Policy switch
 
 | `PSYCHOLOGIST_MFA_MODE` | Meaning |
 |---|---|
-| unset / empty / `password_only` | **Release policy.** Email + password only. Allowed in every environment. |
+| `password_only` | **Approved current mode.** Email + password only. Allowed in every environment. Local/staging also use it when the variable is unset. |
+| unset / empty in hosted production | **Startup fails** (`PSYCHOLOGIST_MFA_MODE_REQUIRED_IN_PRODUCTION`); if validation were bypassed MFA stays required. Production must set the variable explicitly. |
 | `required` | MFA re-activated for psychologists (TOTP, recovery codes). No code changes needed. |
 | `deferred` | Guarded legacy mode: only `APP_ENVIRONMENT` local/staging with clinical access and patient registration off. |
 | anything else | Invalid: application startup fails. |

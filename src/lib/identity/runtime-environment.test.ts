@@ -103,7 +103,7 @@ describe("runtime environment problems", () => {
 });
 
 describe("startup validation (hand-merged)", () => {
-  const keys = ["APP_ENVIRONMENT", "CLINICAL_ACCESS_ENABLED", "PATIENT_REGISTRATION_ENABLED", "NODE_ENV", "OTP_PROVIDER", "APPOINTMENT_RATE_LIMIT_STORE", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM_EMAIL", "SMTP_PORT"];
+  const keys = ["PSYCHOLOGIST_MFA_MODE", "APP_ENVIRONMENT", "CLINICAL_ACCESS_ENABLED", "PATIENT_REGISTRATION_ENABLED", "NODE_ENV", "OTP_PROVIDER", "APPOINTMENT_RATE_LIMIT_STORE", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM_EMAIL", "SMTP_PORT"];
   const saved: Record<string, string | undefined> = {};
   const lines: string[] = [];
   const original = { error: console.error, warn: console.warn, info: console.info };
@@ -146,21 +146,21 @@ describe("startup validation (hand-merged)", () => {
   });
 
   it("still reports production's existing problems without throwing", () => {
-    setEnv({ NODE_ENV: "production", APPOINTMENT_RATE_LIMIT_STORE: "memory" });
+    setEnv({ NODE_ENV: "production", APPOINTMENT_RATE_LIMIT_STORE: "memory", PSYCHOLOGIST_MFA_MODE: "password_only" });
     assert.doesNotThrow(() => validateServerConfigAtStartup());
     assert.ok(logged("SMTP_CONFIGURATION_ERROR"), "SMTP incomplete is still reported");
     assert.ok(logged("RATE_LIMIT_MISCONFIGURED"), "memory rate limiting is still rejected in production");
   });
 
   it("still flags patient registration and mock OTP in production", () => {
-    setEnv({ NODE_ENV: "production", PATIENT_REGISTRATION_ENABLED: "true", OTP_PROVIDER: "mock" });
+    setEnv({ NODE_ENV: "production", PATIENT_REGISTRATION_ENABLED: "true", OTP_PROVIDER: "mock", PSYCHOLOGIST_MFA_MODE: "password_only" });
     assert.doesNotThrow(() => validateServerConfigAtStartup());
     assert.ok(logged("IDENTITY_PRODUCTION_GATE"));
     assert.ok(logged("OTP_PRODUCTION_FORBIDDEN"));
   });
 
   it("logs nothing sensitive", () => {
-    setEnv({ SMTP_HOST: "smtp.example.test", SMTP_USER: "user@example.test", SMTP_PASSWORD: "secret-value-xyz", NODE_ENV: "production" });
+    setEnv({ SMTP_HOST: "smtp.example.test", SMTP_USER: "user@example.test", SMTP_PASSWORD: "secret-value-xyz", NODE_ENV: "production", PSYCHOLOGIST_MFA_MODE: "password_only" });
     validateServerConfigAtStartup();
     assert.ok(lines.every((l) => !l.includes("secret-value-xyz") && !l.includes("user@example.test")));
   });

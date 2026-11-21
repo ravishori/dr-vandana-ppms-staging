@@ -32,7 +32,7 @@ export type IdentityRuntimeConfig = {
   otpMaxAttempts: number;
   passwordResetTtlMs: number;
   patientIdleMs: number;
-  /** Remember Me policies (proposed defaults, pending owner approval). */
+  /** Remember Me policies (owner-approved). */
   patientRememberIdleMs: number;
   patientRememberAbsoluteMs: number;
   psychologistRememberIdleMs: number;
@@ -59,8 +59,8 @@ const DEFAULTS = {
   patientIdleMs: 12 * 60 * 60 * 1000,
   patientRememberIdleMs: 7 * 24 * 60 * 60 * 1000,
   patientRememberAbsoluteMs: 30 * 24 * 60 * 60 * 1000,
-  psychologistRememberIdleMs: 24 * 60 * 60 * 1000,
-  psychologistRememberAbsoluteMs: 7 * 24 * 60 * 60 * 1000,
+  psychologistRememberIdleMs: 8 * 60 * 60 * 1000,
+  psychologistRememberAbsoluteMs: 24 * 60 * 60 * 1000,
   patientAbsoluteMs: 24 * 60 * 60 * 1000,
   psychologistIdleMs: 30 * 60 * 1000,
   psychologistAbsoluteMs: 8 * 60 * 60 * 1000,

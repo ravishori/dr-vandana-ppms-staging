@@ -36,7 +36,8 @@ export type HashPurpose =
   | "mfa-recovery"
   | "ip"
   | "user-agent"
-  | "booking-idempotency";
+  | "booking-idempotency"
+  | "fresh-password-grant";
 
 export function hashWithSecret(
   purpose: HashPurpose,
