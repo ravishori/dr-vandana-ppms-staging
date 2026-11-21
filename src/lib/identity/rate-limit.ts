@@ -40,8 +40,15 @@ export function createMemoryRateLimiter(options?: {
   };
 }
 
+/**
+ * One in-memory limiter per server process. It used to be created on every call, and the runtime
+ * builds a fresh identity context per request, so the counters never accumulated outside Upstash.
+ * (Production always uses Upstash; this only affects local/development runs and fallbacks.)
+ */
+const processMemoryLimiter = createMemoryRateLimiter();
+
 export function createIdentityRateLimiter(): IdentityRateLimiter {
-  const memory = createMemoryRateLimiter();
+  const memory = processMemoryLimiter;
   return {
     async consume(key, maxAttempts, windowMs) {
       const mode = resolveAppointmentRateLimitStoreMode();

@@ -85,6 +85,22 @@ export function selectRuntimeOtpProvider(input: {
     return createCompositeOtpProvider({ sms, email });
   }
 
+  // Email-only delivery (password recovery by emailed code): SMTP carries EMAIL OTPs and the SMS
+  // channel stays fail-closed, so nothing can be sent by SMS without a configured SMS vendor.
+  if (providerName === "smtp" || providerName === "smtp_email") {
+    if (!smtpConfigured) {
+      logStructured("ERROR", {
+        operation: "identityOtpProvider",
+        errorType: "smtp_not_configured",
+      });
+      return createUnconfiguredOtpProvider();
+    }
+    return createCompositeOtpProvider({
+      sms: createUnconfiguredOtpProvider(),
+      email: createSmtpEmailOtpProvider({ email: input.email, expiryMinutes }),
+    });
+  }
+
   // Explicit production_required without a known vendor adapter → fail closed.
   logStructured("ERROR", {
     operation: "identityOtpProvider",
