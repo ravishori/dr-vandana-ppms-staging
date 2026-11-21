@@ -1,6 +1,7 @@
 /**
- * Development/staging privileged user provisioning.
- * Refuses to run when NODE_ENV=production.
+ * LOCAL privileged user provisioning (synthetic data only).
+ * Refuses to run when NODE_ENV=production or APP_ENVIRONMENT is not local, and refuses any database that is not a
+ * local disposable ppms_local_* database on loopback (never Neon, staging or production).
  * Credentials must be supplied via environment variables — nothing is committed.
  */
 
@@ -8,6 +9,7 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 
 import { isPostgresUrl, loadIdentityConfig } from "../src/lib/identity/config";
+import { assertLocalDisposableTarget } from "../src/lib/identity/local-target-guard";
 import { practiceSchema } from "../src/lib/identity/db";
 import { createMemoryEmailService } from "../src/lib/identity/email-service";
 import { createOtpService, createUnconfiguredOtpProvider } from "../src/lib/identity/otp";
@@ -22,6 +24,15 @@ async function main() {
   }
   if (process.env.IDENTITY_PROVISION_ENABLED !== "true") {
     console.error("Set IDENTITY_PROVISION_ENABLED=true for local provisioning.");
+    process.exit(1);
+  }
+  if (process.env.APP_ENVIRONMENT !== "local") {
+    console.error("Provisioning runs only with APP_ENVIRONMENT=local.");
+    process.exit(1);
+  }
+  const target = assertLocalDisposableTarget(process.env.DATABASE_URL);
+  if (!target.ok) {
+    console.error(target.reason);
     process.exit(1);
   }
   const url = process.env.DATABASE_URL;
