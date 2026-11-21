@@ -19,11 +19,6 @@ import {
   verifyMfaChallenge,
 } from "@/lib/identity/mfa";
 import { changePasswordAuthenticated } from "@/lib/identity/password-change";
-import {
-  requestPasswordResetByIdentifier,
-  resetPasswordWithToken,
-  verifyMobilePasswordResetOtp,
-} from "@/lib/identity/password-reset";
 import { loadPrincipal } from "@/lib/identity/principal";
 import { createAppIdentityContext } from "@/lib/identity/runtime";
 import { users } from "@/lib/identity/schema";
@@ -93,30 +88,41 @@ async function requirePendingMfaSession(role: RoleName) {
   return { ok: true as const, ctx: identity.ctx, session, principal };
 }
 
+/**
+ * Psychologist sign-in: email and password only (no routine MFA). The role is fixed here and
+ * checked against the database by loginWithPassword; the client never supplies it.
+ */
 export async function practiceLoginAction(input: {
   email: string;
   password: string;
-  role: Extract<RoleName, "PSYCHOLOGIST" | "SUPER_ADMIN">;
+  rememberMe?: boolean;
 }): Promise<PracticeAuthResult> {
-  // The role comes from the client: only the psychologist portal exists in this release.
-  if (input.role !== "PSYCHOLOGIST") {
-    return { ok: false, message: SAFE_MESSAGES.unauthorized };
-  }
   const identity = createAppIdentityContext();
   if (!identity.ok) {
     return { ok: false, message: SAFE_MESSAGES.notConfigured };
   }
   const result = await loginWithPassword(identity.ctx, {
-    email: input.email,
-    password: input.password,
+    email: String(input.email ?? ""),
+    password: String(input.password ?? ""),
+    rememberMe: input.rememberMe === true,
+    previousSessionToken: await readPracticeSessionCookie(),
     ip: await ip(),
-    expectedRole: input.role,
+    userAgent: (await headers()).get("user-agent") ?? undefined,
+    expectedRole: "PSYCHOLOGIST",
   });
   if (!result.ok) {
     return { ok: false, message: result.message };
   }
-  await setPracticeSessionCookie(identity.ctx, result.token, result.expiresAt);
-  if (input.role === "PSYCHOLOGIST") {
+  await setPracticeSessionCookie(
+    identity.ctx,
+    result.token,
+    result.remembered ? result.absoluteExpiresAt : result.expiresAt,
+    result.remembered,
+  );
+  // With the approved password-only policy no MFA step is needed. If PSYCHOLOGIST_MFA_MODE is
+  // switched to `required`, loginWithPassword reports mfaRequired and the preserved TOTP flow
+  // (enrolment, verification, recovery codes) takes over unchanged.
+  if (result.mfaRequired) {
     redirect(
       result.mfaEnrolled
         ? "/psychologist/practice/mfa"
@@ -124,7 +130,9 @@ export async function practiceLoginAction(input: {
     );
   }
   redirect(
-    result.mfaEnrolled ? "/super-admin/mfa" : "/super-admin/mfa?enroll=1",
+    result.mustChangePassword
+      ? "/psychologist/practice/change-password"
+      : "/psychologist/practice/appointments",
   );
 }
 
@@ -248,66 +256,3 @@ export async function practiceChangePasswordAction(input: {
   redirect(postAuthPath(input.role));
 }
 
-export async function practiceForgotPasswordAction(
-  identifier: string,
-): Promise<PracticeAuthResult> {
-  const identity = createAppIdentityContext();
-  if (!identity.ok) {
-    return { ok: false, message: SAFE_MESSAGES.notConfigured };
-  }
-  const result = await requestPasswordResetByIdentifier(identity.ctx, {
-    identifier,
-    ip: await ip(),
-  });
-  if (!result.ok) {
-    return { ok: false, message: result.message };
-  }
-  return {
-    ok: true,
-    message: result.message,
-    channelHint: result.channelHint,
-  };
-}
-
-export async function practiceVerifyMobileResetOtpAction(input: {
-  mobile: string;
-  code: string;
-}): Promise<PracticeAuthResult> {
-  const identity = createAppIdentityContext();
-  if (!identity.ok) {
-    return { ok: false, message: SAFE_MESSAGES.notConfigured };
-  }
-  const result = await verifyMobilePasswordResetOtp(identity.ctx, {
-    mobile: input.mobile,
-    code: input.code,
-    ip: await ip(),
-  });
-  if (!result.ok) {
-    return { ok: false, message: result.message };
-  }
-  return { ok: true, resetToken: result.resetToken };
-}
-
-export async function practiceResetPasswordWithTokenAction(input: {
-  token: string;
-  password: string;
-  passwordConfirm: string;
-}): Promise<PracticeAuthResult> {
-  const identity = createAppIdentityContext();
-  if (!identity.ok) {
-    return { ok: false, message: SAFE_MESSAGES.notConfigured };
-  }
-  const result = await resetPasswordWithToken(identity.ctx, {
-    token: input.token,
-    password: input.password,
-    passwordConfirm: input.passwordConfirm,
-  });
-  if (!result.ok) {
-    return { ok: false, message: result.message };
-  }
-  return {
-    ok: true,
-    message:
-      "Password updated. Sign in with your new password and authenticator code.",
-  };
-}

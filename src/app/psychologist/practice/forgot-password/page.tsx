@@ -1,5 +1,5 @@
-import { PracticeForgotPasswordForm } from "@/components/identity/PracticeAuthForms";
+import { PasswordRecoveryForm } from "@/components/identity/PasswordRecoveryForm";
 
 export default function PsychologistForgotPasswordPage() {
-  return <PracticeForgotPasswordForm role="PSYCHOLOGIST" />;
+  return <PasswordRecoveryForm role="PSYCHOLOGIST" loginHref="/psychologist/practice/login" />;
 }

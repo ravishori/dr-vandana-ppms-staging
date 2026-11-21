@@ -32,6 +32,11 @@ export type IdentityRuntimeConfig = {
   otpMaxAttempts: number;
   passwordResetTtlMs: number;
   patientIdleMs: number;
+  /** Remember Me policies (proposed defaults, pending owner approval). */
+  patientRememberIdleMs: number;
+  patientRememberAbsoluteMs: number;
+  psychologistRememberIdleMs: number;
+  psychologistRememberAbsoluteMs: number;
   patientAbsoluteMs: number;
   psychologistIdleMs: number;
   psychologistAbsoluteMs: number;
@@ -52,6 +57,10 @@ const DEFAULTS = {
   otpMaxAttempts: 5,
   passwordResetTtlMs: 60 * 60 * 1000,
   patientIdleMs: 12 * 60 * 60 * 1000,
+  patientRememberIdleMs: 7 * 24 * 60 * 60 * 1000,
+  patientRememberAbsoluteMs: 30 * 24 * 60 * 60 * 1000,
+  psychologistRememberIdleMs: 24 * 60 * 60 * 1000,
+  psychologistRememberAbsoluteMs: 7 * 24 * 60 * 60 * 1000,
   patientAbsoluteMs: 24 * 60 * 60 * 1000,
   psychologistIdleMs: 30 * 60 * 1000,
   psychologistAbsoluteMs: 8 * 60 * 60 * 1000,
@@ -129,6 +138,15 @@ export function loadIdentityConfig(
     passwordResetTtlMs:
       overrides.passwordResetTtlMs ?? DEFAULTS.passwordResetTtlMs,
     patientIdleMs: overrides.patientIdleMs ?? DEFAULTS.patientIdleMs,
+    patientRememberIdleMs:
+      overrides.patientRememberIdleMs ?? DEFAULTS.patientRememberIdleMs,
+    patientRememberAbsoluteMs:
+      overrides.patientRememberAbsoluteMs ?? DEFAULTS.patientRememberAbsoluteMs,
+    psychologistRememberIdleMs:
+      overrides.psychologistRememberIdleMs ?? DEFAULTS.psychologistRememberIdleMs,
+    psychologistRememberAbsoluteMs:
+      overrides.psychologistRememberAbsoluteMs ??
+      DEFAULTS.psychologistRememberAbsoluteMs,
     patientAbsoluteMs: overrides.patientAbsoluteMs ?? DEFAULTS.patientAbsoluteMs,
     psychologistIdleMs:
       overrides.psychologistIdleMs ?? DEFAULTS.psychologistIdleMs,

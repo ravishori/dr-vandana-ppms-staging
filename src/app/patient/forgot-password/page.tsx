@@ -1,5 +1,5 @@
-import { ForgotPasswordForm } from "@/components/identity/PatientAuthForms";
+import { PasswordRecoveryForm } from "@/components/identity/PasswordRecoveryForm";
 
 export default function ForgotPasswordPage() {
-  return <ForgotPasswordForm />;
+  return <PasswordRecoveryForm role="PATIENT" loginHref="/patient/login" />;
 }

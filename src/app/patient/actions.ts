@@ -6,14 +6,13 @@ import { redirect } from "next/navigation";
 import { getClientIpFromHeaders } from "@/lib/appointment-abuse";
 import { SAFE_MESSAGES } from "@/lib/identity/constants";
 import {
-  clearPracticeSessionCookie,
-  readPracticeSessionCookie,
-  setPracticeSessionCookie,
+  clearPatientSessionCookie,
+  readPatientSessionCookie,
+  setPatientSessionCookie,
 } from "@/lib/identity/cookies";
 import { createAppIdentityContext, isRegistrationAvailable } from "@/lib/identity/runtime";
 import { loginWithPassword, logoutSession } from "@/lib/identity/authentication";
 import { registerPatient } from "@/lib/identity/registration";
-import { requestPasswordReset, resetPasswordWithToken } from "@/lib/identity/password-reset";
 import {
   resendEmailVerification,
   requestPhoneOtpForPendingUser,
@@ -122,65 +121,48 @@ export async function verifyPhoneAction(input: {
   return { ok: true, message: "Your account is ready. You can sign in now." };
 }
 
+/**
+ * Patient sign-in. The role is fixed here and verified against the database; the client
+ * cannot choose it. No MFA or login OTP: email and password only.
+ */
 export async function patientLoginAction(input: {
   email: string;
   password: string;
+  rememberMe?: boolean;
 }): Promise<IdentityActionResult> {
   const identity = createAppIdentityContext();
   if (!identity.ok) {
     return { ok: false, message: SAFE_MESSAGES.notConfigured };
   }
   const result = await loginWithPassword(identity.ctx, {
-    ...input,
+    email: String(input.email ?? ""),
+    password: String(input.password ?? ""),
+    rememberMe: input.rememberMe === true,
+    previousSessionToken: await readPatientSessionCookie(),
     ip: await clientIp(),
+    userAgent: (await headers()).get("user-agent") ?? undefined,
     expectedRole: "PATIENT",
   });
   if (!result.ok) {
     return { ok: false, message: result.message };
   }
-  await setPracticeSessionCookie(identity.ctx, result.token, result.expiresAt);
+  await setPatientSessionCookie(
+    identity.ctx,
+    result.token,
+    result.remembered ? result.absoluteExpiresAt : result.expiresAt,
+    result.remembered,
+  );
   redirect("/patient/account");
 }
 
 export async function patientLogoutAction(): Promise<void> {
   const identity = createAppIdentityContext();
   if (identity.ok) {
-    const token = await readPracticeSessionCookie();
+    const token = await readPatientSessionCookie();
     await logoutSession(identity.ctx, token);
-    await clearPracticeSessionCookie(identity.ctx);
+    await clearPatientSessionCookie(identity.ctx);
   }
   redirect("/patient/login");
-}
-
-export async function forgotPasswordAction(email: string): Promise<IdentityActionResult> {
-  const identity = createAppIdentityContext();
-  if (!identity.ok) {
-    return { ok: false, message: SAFE_MESSAGES.notConfigured };
-  }
-  const result = await requestPasswordReset(identity.ctx, {
-    email,
-    ip: await clientIp(),
-  });
-  if (!result.ok) {
-    return { ok: false, message: result.message };
-  }
-  return { ok: true, message: result.message };
-}
-
-export async function resetPasswordAction(input: {
-  token: string;
-  password: string;
-  passwordConfirm: string;
-}): Promise<IdentityActionResult> {
-  const identity = createAppIdentityContext();
-  if (!identity.ok) {
-    return { ok: false, message: SAFE_MESSAGES.notConfigured };
-  }
-  const result = await resetPasswordWithToken(identity.ctx, input);
-  if (!result.ok) {
-    return { ok: false, message: result.message };
-  }
-  return { ok: true, message: "Your password was updated. Please sign in." };
 }
 
 export async function logIdentityPageError(operation: string): Promise<void> {

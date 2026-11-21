@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { PRACTICE_SESSION_COOKIE } from "@/lib/identity/constants";
+import { PATIENT_SESSION_COOKIE, PRACTICE_SESSION_COOKIE } from "@/lib/identity/constants";
 
 /**
  * Edge protection for the private portals (PPMS component 4).
@@ -59,7 +59,7 @@ export function middleware(request: NextRequest) {
     if (isPublic) {
       return nextPrivate();
     }
-    if (!request.cookies.get(PRACTICE_SESSION_COOKIE)?.value) {
+    if (!request.cookies.get(PATIENT_SESSION_COOKIE)?.value) {
       return redirectPrivate("/patient/login", request);
     }
     return nextPrivate();

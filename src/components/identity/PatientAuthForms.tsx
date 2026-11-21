@@ -3,10 +3,8 @@
 import { useState, useTransition } from "react";
 
 import {
-  forgotPasswordAction,
   patientLoginAction,
   resendEmailAction,
-  resetPasswordAction,
   sendPhoneOtpAction,
   verifyEmailAction,
   verifyPhoneAction,
@@ -46,6 +44,7 @@ export function PatientLoginForm() {
             const result = await patientLoginAction({
               email: String(form.get("email") ?? ""),
               password: String(form.get("password") ?? ""),
+              rememberMe: form.get("rememberMe") === "on",
             });
             if (result && !result.ok) {
               setMessage(result.message);
@@ -74,6 +73,10 @@ export function PatientLoginForm() {
             className={appointmentControlClassName}
           />
         </AppointmentField>
+        <label className="flex items-center gap-2 text-sm">
+          <input name="rememberMe" type="checkbox" autoComplete="off" />
+          Remember me on this device
+        </label>
         <button type="submit" disabled={pending} className={identityButtonClassName}>
           {pending ? "Signing in…" : "Sign in"}
         </button>
@@ -82,92 +85,6 @@ export function PatientLoginForm() {
             Forgot password
           </a>
         </p>
-      </form>
-    </IdentityShell>
-  );
-}
-
-export function ForgotPasswordForm() {
-  const [pending, startTransition] = useTransition();
-  const [message, setMessage] = useState<string | null>(null);
-  return (
-    <IdentityShell kicker="Patient accounts" title="Reset password">
-      <p>If an account exists for that email, we will send reset instructions.</p>
-      <form
-        className="space-y-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          startTransition(async () => {
-            const result = await forgotPasswordAction(String(form.get("email") ?? ""));
-            setMessage(result.message ?? null);
-          });
-        }}
-      >
-        <Message value={message} />
-        <AppointmentField id="reset-email" label="Email" required>
-          <input
-            id="reset-email"
-            name="email"
-            type="email"
-            required
-            className={appointmentControlClassName}
-          />
-        </AppointmentField>
-        <button type="submit" disabled={pending} className={identityButtonClassName}>
-          {pending ? "Sending…" : "Send reset instructions"}
-        </button>
-      </form>
-    </IdentityShell>
-  );
-}
-
-export function ResetPasswordForm({ token }: { token: string }) {
-  const [pending, startTransition] = useTransition();
-  const [message, setMessage] = useState<string | null>(null);
-  return (
-    <IdentityShell kicker="Patient accounts" title="Choose a new password">
-      <form
-        className="space-y-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          startTransition(async () => {
-            const result = await resetPasswordAction({
-              token,
-              password: String(form.get("password") ?? ""),
-              passwordConfirm: String(form.get("passwordConfirm") ?? ""),
-            });
-            setMessage(result.message ?? null);
-          });
-        }}
-      >
-        <Message value={message} />
-        <AppointmentField id="new-password" label="New password" required>
-          <input
-            id="new-password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            className={appointmentControlClassName}
-          />
-        </AppointmentField>
-        <AppointmentField id="new-password-confirm" label="Confirm password" required>
-          <input
-            id="new-password-confirm"
-            name="passwordConfirm"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            className={appointmentControlClassName}
-          />
-        </AppointmentField>
-        <button type="submit" disabled={pending} className={identityButtonClassName}>
-          {pending ? "Updating…" : "Update password"}
-        </button>
       </form>
     </IdentityShell>
   );

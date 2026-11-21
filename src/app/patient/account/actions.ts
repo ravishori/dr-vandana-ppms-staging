@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 
-import { readPracticeSessionCookie } from "@/lib/identity/cookies";
+import { readPatientSessionCookie } from "@/lib/identity/cookies";
 import { loadPrincipal } from "@/lib/identity/principal";
 import { createAppIdentityContext } from "@/lib/identity/runtime";
 import { readSession } from "@/lib/identity/sessions";
@@ -17,7 +17,7 @@ export async function updateWhatsAppConsentAction(
   }
   const session = await readSession(
     identity.ctx,
-    await readPracticeSessionCookie(),
+    await readPatientSessionCookie(),
   );
   if (!session) {
     redirect("/patient/login");

@@ -6,7 +6,7 @@ import { updateWhatsAppConsentAction } from "@/app/patient/account/actions";
 import { IdentityShell, identityButtonClassName } from "@/components/identity/IdentityShell";
 import { patientLogoutAction } from "@/app/patient/actions";
 import { createAppIdentityContext } from "@/lib/identity/runtime";
-import { readPracticeSessionCookie } from "@/lib/identity/cookies";
+import { readPatientSessionCookie } from "@/lib/identity/cookies";
 import { loadPrincipal } from "@/lib/identity/principal";
 import { readSession } from "@/lib/identity/sessions";
 import { patientProfiles, users } from "@/lib/identity/schema";
@@ -23,7 +23,7 @@ export default async function PatientAccountPage({
   }
   const session = await readSession(
     identity.ctx,
-    await readPracticeSessionCookie(),
+    await readPatientSessionCookie(),
   );
   if (!session) {
     redirect("/patient/login");

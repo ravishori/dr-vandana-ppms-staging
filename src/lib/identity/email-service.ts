@@ -159,3 +159,26 @@ export function emailOtpContent(params: {
     html,
   };
 }
+
+/** Confirmation sent after a password reset. Never contains the password or any token. */
+export function passwordChangedEmailContent(): IdentityEmailMessage {
+  const text = [
+    "Dr. Vandana Rajiv Chaudhary",
+    "Psychologist",
+    "",
+    "Your account password was changed. You have been signed out everywhere and must sign in again.",
+    "",
+    "If you did not make this change, contact the practice immediately.",
+  ].join("\n");
+  const html = [
+    "<p><strong>Dr. Vandana Rajiv Chaudhary</strong><br/>Psychologist</p>",
+    "<p>Your account password was changed. You have been signed out everywhere and must sign in again.</p>",
+    "<p>If you did not make this change, contact the practice immediately.</p>",
+  ].join("");
+  return {
+    to: "",
+    subject: "Your password was changed - Dr. Vandana Rajiv Chaudhary",
+    text,
+    html,
+  };
+}

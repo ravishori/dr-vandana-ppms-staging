@@ -47,6 +47,8 @@ export const MFA_REQUIRED_ROLES: readonly RoleName[] = [
 ];
 
 export const PRACTICE_SESSION_COOKIE = "drv_practice_session";
+/** Separate cookie for patients so a patient and a psychologist session can never be confused. */
+export const PATIENT_SESSION_COOKIE = "drv_patient_session";
 
 export const PUBLIC_ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
@@ -76,6 +78,8 @@ export const SECURITY_EVENT_TYPES = [
   "OTP_VERIFICATION_FAILURE",
   "OTP_EXPIRED",
   "OTP_RATE_LIMITED",
+  "SENSITIVE_OPERATION_CONFIRMED",
+  "SENSITIVE_OPERATION_REJECTED",
 ] as const;
 
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];

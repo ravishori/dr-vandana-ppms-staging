@@ -23,15 +23,33 @@ const deferred = (extra: Record<string, string> = {}) => ({
 const codes = (env: Record<string, string>) => runtimeEnvironmentProblems(env).map((p) => p.code);
 
 describe("PSYCHOLOGIST_MFA_MODE default and parsing", () => {
-  it("defaults to required when unset, empty or whitespace", () => {
+  it("defaults to password_only (the approved release policy) when unset, empty or whitespace", () => {
     for (const env of [{}, { PSYCHOLOGIST_MFA_MODE: "" }, { PSYCHOLOGIST_MFA_MODE: "   " }]) {
-      assert.deepEqual(resolvePsychologistMfaMode(env), { requested: "required", valid: true });
-      assert.equal(effectivePsychologistMfaMode(env), "required");
+      assert.deepEqual(resolvePsychologistMfaMode(env), { requested: "password_only", valid: true });
+      assert.equal(effectivePsychologistMfaMode(env), "password_only");
+      assert.equal(isMfaRequiredForRole("PSYCHOLOGIST", env), false);
       assert.deepEqual(runtimeEnvironmentProblems(env), []);
     }
   });
 
-  it("accepts exactly required and deferred (trimmed)", () => {
+  it("required re-activates the preserved MFA for psychologists in every environment", () => {
+    for (const environment of ["local", "staging", "production", undefined]) {
+      const env = { PSYCHOLOGIST_MFA_MODE: "required", ...(environment ? { APP_ENVIRONMENT: environment } : {}) };
+      assert.equal(effectivePsychologistMfaMode(env), "required");
+      assert.equal(isMfaRequiredForRole("PSYCHOLOGIST", env), true);
+      assert.deepEqual(runtimeEnvironmentProblems(env), []);
+    }
+  });
+
+  it("password_only is accepted in every environment, including production", () => {
+    for (const environment of ["local", "staging", "production", undefined]) {
+      const env = { PSYCHOLOGIST_MFA_MODE: "password_only", ...(environment ? { APP_ENVIRONMENT: environment } : {}) };
+      assert.equal(effectivePsychologistMfaMode(env), "password_only");
+      assert.deepEqual(runtimeEnvironmentProblems(env), []);
+    }
+  });
+
+  it("accepts exactly password_only, required and deferred (trimmed)", () => {
     assert.equal(resolvePsychologistMfaMode({ PSYCHOLOGIST_MFA_MODE: " required " }).requested, "required");
     assert.deepEqual(resolvePsychologistMfaMode({ PSYCHOLOGIST_MFA_MODE: "deferred" }), {
       requested: "deferred",
@@ -116,10 +134,17 @@ describe("prohibited deferred configurations", () => {
   });
 });
 
-describe("production keeps MFA required", () => {
-  it("production, unset and unrecognised environments all require psychologist MFA", () => {
+describe("production policy", () => {
+  it("production, unset and unrecognised environments use the password-only default, and still honour required", () => {
     for (const env of [{}, { APP_ENVIRONMENT: "production" }, { APP_ENVIRONMENT: "nonsense" }]) {
-      assert.equal(isMfaRequiredForRole("PSYCHOLOGIST", env), true);
+      assert.equal(isMfaRequiredForRole("PSYCHOLOGIST", env), false);
+      assert.equal(isMfaRequiredForRole("PSYCHOLOGIST", { ...env, PSYCHOLOGIST_MFA_MODE: "required" }), true);
+    }
+  });
+
+  it("SUPER_ADMIN always requires MFA whatever the mode", () => {
+    for (const mode of ["password_only", "required", "deferred"]) {
+      assert.equal(isMfaRequiredForRole("SUPER_ADMIN", { PSYCHOLOGIST_MFA_MODE: mode, APP_ENVIRONMENT: "staging" }), true, mode);
     }
   });
 });
@@ -158,10 +183,26 @@ describe("clinical access always requires MFA", () => {
       roles: ["PSYCHOLOGIST"],
       permission: "VIEW_CLINICAL_RECORDS",
     });
-    assert.deepEqual(decision, { allowed: false, reason: "mfa_required" });
+    assert.equal(decision.allowed, false);
   });
 
-  it("non-clinical practice permissions work in deferred mode without MFA", () => {
+  it("a password-only session is never granted a clinical permission, and clinical stays locked in this release", () => {
+    for (const mode of ["password_only", "required"]) {
+      process.env.PSYCHOLOGIST_MFA_MODE = mode;
+      const decision = authorizationService.canAccess(principal(true), {
+        roles: ["PSYCHOLOGIST"],
+        permission: "VIEW_CLINICAL_RECORDS",
+      });
+      assert.equal(decision.allowed, false, mode);
+    }
+  });
+
+  it("non-clinical practice permissions work in password_only and deferred modes without MFA", () => {
+    process.env.PSYCHOLOGIST_MFA_MODE = "password_only";
+    assert.equal(
+      authorizationService.canAccess(principal(true), { roles: ["PSYCHOLOGIST"], permission: "MANAGE_APPOINTMENT_SETTINGS" }).allowed,
+      true,
+    );
     Object.assign(process.env, deferred());
     const decision = authorizationService.canAccess(principal(true), {
       roles: ["PSYCHOLOGIST"],
@@ -171,6 +212,7 @@ describe("clinical access always requires MFA", () => {
   });
 
   it("in required mode the MFA check is unchanged", () => {
+    process.env.PSYCHOLOGIST_MFA_MODE = "required";
     const input = { roles: ["PSYCHOLOGIST" as const], permission: "MANAGE_APPOINTMENT_SETTINGS" as const };
     assert.deepEqual(authorizationService.canAccess(principal(false), input), {
       allowed: false,

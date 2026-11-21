@@ -1,5 +1,7 @@
 import {
+  CLINICAL_ACCESS_AVAILABLE_IN_THIS_RELEASE,
   effectivePsychologistMfaMode,
+  isClinicalAccessEnabled,
   isMfaRequiredForRole,
 } from "@/config/runtime-environment";
 import {
@@ -81,14 +83,19 @@ export class AuthorizationService {
     if (this.requiresMfa(principal) && !principal.mfaCompleted) {
       return { allowed: false, reason: "mfa_required" };
     }
-    // Clinical permissions always need real MFA: a deferred-MFA session never grants them.
+    // Clinical permissions are unavailable in this release, whatever the principal holds.
+    // Even after that lock is lifted they need MFA to be enforced for psychologists
+    // (`PSYCHOLOGIST_MFA_MODE=required`); password-only or deferred sessions never get them.
     if (
       input.permission &&
       (CLINICAL_PERMISSIONS as readonly string[]).includes(input.permission) &&
-      principal.roles.some((role) => role === "PSYCHOLOGIST" || role === "SUPER_ADMIN") &&
-      effectivePsychologistMfaMode() === "deferred"
+      !(
+        CLINICAL_ACCESS_AVAILABLE_IN_THIS_RELEASE &&
+        isClinicalAccessEnabled() &&
+        effectivePsychologistMfaMode() === "required"
+      )
     ) {
-      return { allowed: false, reason: "mfa_required" };
+      return { allowed: false, reason: "forbidden" };
     }
     if (input.roles && !input.roles.some((role) => this.hasRole(principal, role))) {
       return { allowed: false, reason: "forbidden" };

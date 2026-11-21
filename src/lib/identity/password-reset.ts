@@ -4,11 +4,22 @@ import { appendAuditLog, recordSecurityEvent } from "@/lib/identity/audit";
 import { SAFE_MESSAGES } from "@/lib/identity/constants";
 import type { IdentityContext } from "@/lib/identity/context";
 import { generateOpaqueToken, generateUuid, hashWithSecret } from "@/lib/identity/crypto";
-import { passwordResetEmailContent } from "@/lib/identity/email-service";
+import {
+  passwordChangedEmailContent,
+  passwordResetEmailContent,
+} from "@/lib/identity/email-service";
 import { isValidEmail, normalizeEmail, normalizeMobile } from "@/lib/identity/normalize";
 import { evaluatePasswordPolicy } from "@/lib/identity/password-policy";
 import { IDENTITY_RATE_LIMITS } from "@/lib/identity/rate-limit";
-import { mfaCredentials, passwordResetTokens, sessions, users } from "@/lib/identity/schema";
+import {
+  mfaCredentials,
+  passwordResetTokens,
+  phoneVerifications,
+  roles,
+  sessions,
+  userRoles,
+  users,
+} from "@/lib/identity/schema";
 import { hashPassword } from "@/lib/identity/password-hash";
 
 const GENERIC_RESET = {
@@ -172,6 +183,131 @@ export async function requestPasswordResetByIdentifier(
   return { ...GENERIC_RESET, channelHint };
 }
 
+/** Accounts that may use email-OTP recovery: patients and psychologists, active only. */
+async function loadRecoverableUser(ctx: IdentityContext, emailNormalized: string) {
+  const [user] = await ctx.db
+    .select()
+    .from(users)
+    .where(eq(users.emailNormalized, emailNormalized))
+    .limit(1);
+  if (!user || user.status !== "ACTIVE") {
+    return null;
+  }
+  const roleRows = await ctx.db
+    .select({ name: roles.name })
+    .from(userRoles)
+    .innerJoin(roles, eq(userRoles.roleId, roles.id))
+    .where(eq(userRoles.userId, user.id));
+  const names = roleRows.map((row) => row.name);
+  if (!names.includes("PATIENT") && !names.includes("PSYCHOLOGIST")) {
+    return null;
+  }
+  return user;
+}
+
+/**
+ * Step 1 of email-OTP password recovery (patients and psychologists).
+ * The response is identical whether or not the email belongs to an account, and also for
+ * cooldown / per-account limits, so it cannot be used to enumerate accounts. Only limits that
+ * do not depend on the account (IP, and the submitted address) may answer "slow down".
+ * The OTP is generated, hashed and delivered by the OTP service; it is never stored or logged
+ * in plaintext. Resend uses this same function and the OTP service's cooldown and limits.
+ */
+export async function requestPasswordResetEmailOtp(
+  ctx: IdentityContext,
+  input: { email: string; ip: string },
+): Promise<PasswordResetRequestResult> {
+  if (!ctx.config.sessionSecret) {
+    return { ok: false, message: SAFE_MESSAGES.notConfigured };
+  }
+  const submitted = input.email.trim().toLowerCase();
+  const ipLimit = await ctx.rateLimit.consume(
+    `reset-ip:${input.ip}`,
+    IDENTITY_RATE_LIMITS.passwordResetIp.max,
+    IDENTITY_RATE_LIMITS.passwordResetIp.windowMs,
+  );
+  const addressLimit = await ctx.rateLimit.consume(
+    `reset-email:${submitted}`,
+    IDENTITY_RATE_LIMITS.passwordResetEmail.max,
+    IDENTITY_RATE_LIMITS.passwordResetEmail.windowMs,
+  );
+  if (!ipLimit.allowed || !addressLimit.allowed) {
+    return { ok: false, message: SAFE_MESSAGES.rateLimited };
+  }
+  if (!isValidEmail(submitted)) {
+    return { ...GENERIC_RESET, channelHint: "email" };
+  }
+  const emailNormalized = normalizeEmail(submitted);
+  const user = await loadRecoverableUser(ctx, emailNormalized);
+  if (user) {
+    await ctx.otp.sendEmailOtp({
+      userId: user.id,
+      emailNormalized: user.emailNormalized,
+      purpose: "PASSWORD_RESET",
+      ip: input.ip,
+    });
+  }
+  return { ...GENERIC_RESET, channelHint: "email" };
+}
+
+/**
+ * Step 2: verify the emailed OTP (expiry, attempt limit and single use are enforced by the OTP
+ * service), then issue a short-lived single-use reset token. No session is created.
+ */
+export async function verifyPasswordResetEmailOtp(
+  ctx: IdentityContext,
+  input: { email: string; code: string; ip: string },
+): Promise<{ ok: true; resetToken: string } | { ok: false; message: string }> {
+  if (!ctx.config.sessionSecret) {
+    return { ok: false, message: SAFE_MESSAGES.notConfigured };
+  }
+  const submitted = input.email.trim().toLowerCase();
+  const ipLimit = await ctx.rateLimit.consume(
+    `reset-otp-verify-ip:${input.ip}`,
+    IDENTITY_RATE_LIMITS.otpVerifyIp.max,
+    IDENTITY_RATE_LIMITS.otpVerifyIp.windowMs,
+  );
+  const addressLimit = await ctx.rateLimit.consume(
+    `reset-otp-verify-email:${submitted}`,
+    IDENTITY_RATE_LIMITS.otpVerifyIp.max,
+    IDENTITY_RATE_LIMITS.otpVerifyIp.windowMs,
+  );
+  if (!ipLimit.allowed || !addressLimit.allowed) {
+    return { ok: false, message: SAFE_MESSAGES.rateLimited };
+  }
+  if (!isValidEmail(submitted)) {
+    return { ok: false, message: SAFE_MESSAGES.passwordResetOtpInvalid };
+  }
+  const emailNormalized = normalizeEmail(submitted);
+  const user = await loadRecoverableUser(ctx, emailNormalized);
+  if (!user) {
+    return { ok: false, message: SAFE_MESSAGES.passwordResetOtpInvalid };
+  }
+  const verified = await ctx.otp.verifyEmailOtp({
+    userId: user.id,
+    code: input.code,
+    ip: input.ip,
+    purpose: "PASSWORD_RESET",
+    expectedDestination: emailNormalized,
+  });
+  if (!verified.ok) {
+    return {
+      ok: false,
+      message:
+        verified.code === "RATE_LIMITED"
+          ? SAFE_MESSAGES.rateLimited
+          : SAFE_MESSAGES.passwordResetOtpInvalid,
+    };
+  }
+  const resetToken = await issuePasswordResetToken(ctx, user.id);
+  await recordSecurityEvent(ctx, {
+    userId: user.id,
+    eventType: "OTP_VERIFICATION_SUCCESS",
+    metadata: { purpose: "PASSWORD_RESET", channel: "EMAIL", issuedResetToken: true },
+  });
+  return { ok: true, resetToken };
+}
+
 /**
  * Verify mobile password-reset OTP, then issue a short-lived opaque reset token.
  * Does NOT create an authenticated session and does NOT clear MFA.
@@ -288,6 +424,23 @@ export async function resetPasswordWithToken(
       .update(sessions)
       .set({ revokedAt: now })
       .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
+    // Every other reset token and any outstanding reset OTP dies with this reset.
+    await tx
+      .update(passwordResetTokens)
+      .set({ usedAt: now })
+      .where(
+        and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt)),
+      );
+    await tx
+      .update(phoneVerifications)
+      .set({ expiresAt: now, deliveryStatus: "EXPIRED" })
+      .where(
+        and(
+          eq(phoneVerifications.userId, userId),
+          eq(phoneVerifications.purpose, "PASSWORD_RESET"),
+          isNull(phoneVerifications.verifiedAt),
+        ),
+      );
   });
 
   if (!userId) {
@@ -321,5 +474,22 @@ export async function resetPasswordWithToken(
     targetId: userId,
     result: "SUCCESS",
   });
+  // Confirmation email. Failure must not undo or hide a successful reset.
+  try {
+    const [account] = await ctx.db
+      .select({ email: users.emailNormalized })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (account?.email) {
+      await ctx.email.send({ ...passwordChangedEmailContent(), to: account.email });
+    }
+  } catch {
+    await recordSecurityEvent(ctx, {
+      userId,
+      eventType: "PASSWORD_RESET",
+      metadata: { confirmationEmail: "failed" },
+    });
+  }
   return { ok: true };
 }

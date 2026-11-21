@@ -11,9 +11,14 @@ export type SessionTtl = {
   absoluteMs: number;
 };
 
+/**
+ * Session lifetimes by role. `remember` selects the longer Remember Me policy; it never
+ * applies to SUPER_ADMIN. Psychologist and patient policies differ by design.
+ */
 export function ttlForRoles(
   ctx: IdentityContext,
   roles: RoleName[],
+  remember = false,
 ): SessionTtl {
   if (roles.includes("SUPER_ADMIN")) {
     return {
@@ -22,15 +27,39 @@ export function ttlForRoles(
     };
   }
   if (roles.includes("PSYCHOLOGIST")) {
-    return {
-      idleMs: ctx.config.psychologistIdleMs,
-      absoluteMs: ctx.config.psychologistAbsoluteMs,
-    };
+    return remember
+      ? {
+          idleMs: ctx.config.psychologistRememberIdleMs,
+          absoluteMs: ctx.config.psychologistRememberAbsoluteMs,
+        }
+      : {
+          idleMs: ctx.config.psychologistIdleMs,
+          absoluteMs: ctx.config.psychologistAbsoluteMs,
+        };
   }
-  return {
-    idleMs: ctx.config.patientIdleMs,
-    absoluteMs: ctx.config.patientAbsoluteMs,
-  };
+  return remember
+    ? {
+        idleMs: ctx.config.patientRememberIdleMs,
+        absoluteMs: ctx.config.patientRememberAbsoluteMs,
+      }
+    : {
+        idleMs: ctx.config.patientIdleMs,
+        absoluteMs: ctx.config.patientAbsoluteMs,
+      };
+}
+
+/**
+ * A session is a Remember Me session when its absolute lifetime exceeds the standard one.
+ * No schema column is needed: createdAt and absoluteExpiresAt already record it.
+ */
+export function isRememberedSession(
+  ctx: IdentityContext,
+  roles: RoleName[],
+  createdAt: Date,
+  absoluteExpiresAt: Date,
+): boolean {
+  const standard = ttlForRoles(ctx, roles, false).absoluteMs;
+  return absoluteExpiresAt.getTime() - createdAt.getTime() > standard;
 }
 
 export async function createSession(
@@ -41,12 +70,13 @@ export async function createSession(
     ip?: string;
     userAgent?: string;
     mfaCompleted: boolean;
+    remember?: boolean;
   },
-): Promise<{ sessionId: string; token: string; expiresAt: Date }> {
+): Promise<{ sessionId: string; token: string; expiresAt: Date; absoluteExpiresAt: Date }> {
   if (!ctx.config.sessionSecret) {
     throw new Error("AUTH_SESSION_SECRET_MISSING");
   }
-  const ttl = ttlForRoles(ctx, input.roles);
+  const ttl = ttlForRoles(ctx, input.roles, input.remember === true);
   const now = ctx.now();
   const token = generateOpaqueToken(32);
   const sessionId = generateUuid();
@@ -69,7 +99,7 @@ export async function createSession(
     mfaCompletedAt: input.mfaCompleted ? now : null,
     absoluteExpiresAt,
   });
-  return { sessionId, token, expiresAt };
+  return { sessionId, token, expiresAt, absoluteExpiresAt };
 }
 
 export type LoadedSession = {
@@ -94,6 +124,7 @@ export async function readSession(
       revokedAt: sessions.revokedAt,
       expiresAt: sessions.expiresAt,
       absoluteExpiresAt: sessions.absoluteExpiresAt,
+      createdAt: sessions.createdAt,
       mfaCompletedAt: sessions.mfaCompletedAt,
       userStatus: users.status,
     })
@@ -119,9 +150,11 @@ export async function readSession(
     .from(userRoles)
     .innerJoin(roles, eq(userRoles.roleId, roles.id))
     .where(eq(userRoles.userId, row.userId));
+  const roleNames = roleRows.map((item) => item.name as RoleName);
   const ttl = ttlForRoles(
     ctx,
-    roleRows.map((item) => item.name as RoleName),
+    roleNames,
+    isRememberedSession(ctx, roleNames, row.createdAt, row.absoluteExpiresAt),
   );
   const nextExpiry = new Date(
     Math.min(now.getTime() + ttl.idleMs, row.absoluteExpiresAt.getTime()),

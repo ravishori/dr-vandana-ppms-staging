@@ -16,9 +16,12 @@ const walk = (d: string): string[] =>
 describe("psychologist authentication UI", () => {
   const actions = code("src/app/practice-auth/actions.ts");
 
-  it("login is limited to the psychologist role (super-admin is disabled)", () => {
+  it("login never takes the role from the client; the database role is checked", () => {
     const login = actions.slice(actions.indexOf("export async function practiceLoginAction"));
-    assert.match(login.slice(0, 600), /input\.role !== "PSYCHOLOGIST"/);
+    const head = login.slice(0, 1400);
+    assert.ok(!/role:\s*"PSYCHOLOGIST" \| "SUPER_ADMIN"/.test(login.slice(0, 200)));
+    assert.match(head, /expectedRole:\s*"PSYCHOLOGIST"/);
+    assert.ok(!/input\.role/.test(head));
   });
 
   it("MFA actions require a valid pending session with the expected role", () => {

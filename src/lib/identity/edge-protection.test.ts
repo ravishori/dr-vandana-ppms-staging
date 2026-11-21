@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 
 import { NextRequest } from "next/server";
 
-import { PRACTICE_SESSION_COOKIE } from "@/lib/identity/constants";
+import { PATIENT_SESSION_COOKIE, PRACTICE_SESSION_COOKIE } from "@/lib/identity/constants";
 import { config, middleware } from "@/middleware";
 
 const ORIGIN = "https://drvandana.example.test";
@@ -24,6 +24,7 @@ const redirectsTo = (res: Response) => {
   return loc ? new URL(loc).pathname : null;
 };
 const withSession = { [PRACTICE_SESSION_COOKIE]: "synthetic-session-token" };
+const withPatientSession = { [PATIENT_SESSION_COOKIE]: "synthetic-session-token" };
 
 describe("edge protection: matcher and public site", () => {
   it("matches only the private portal prefixes", () => {
@@ -58,7 +59,10 @@ describe("edge protection: patient area", () => {
   });
 
   it("lets a cookie-bearing request through (the page must still validate the session)", () => {
-    assert.equal(passes(call("/patient/account", withSession)), true);
+    assert.equal(passes(call("/patient/account", withPatientSession)), true);
+    // A psychologist cookie never opens the patient area, and vice versa.
+    assert.equal(redirectsTo(call("/patient/account", withSession)), "/patient/login");
+    assert.equal(redirectsTo(call("/psychologist/practice/appointments", withPatientSession)), "/psychologist/practice/login");
   });
 
   it("ignores the legacy portal cookie", () => {

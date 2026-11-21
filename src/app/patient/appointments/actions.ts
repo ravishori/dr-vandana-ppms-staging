@@ -25,7 +25,7 @@ import {
 } from "@/lib/appointments/patient-portal";
 import { getClientIpFromHeaders } from "@/lib/appointment-abuse";
 import { createAppIdentityContext } from "@/lib/identity/runtime";
-import { readPracticeSessionCookie } from "@/lib/identity/cookies";
+import { readPatientSessionCookie } from "@/lib/identity/cookies";
 import { loadPrincipal } from "@/lib/identity/principal";
 import { readSession } from "@/lib/identity/sessions";
 
@@ -52,7 +52,7 @@ async function loadBookableSession() {
   }
   const session = await readSession(
     identity.ctx,
-    await readPracticeSessionCookie(),
+    await readPatientSessionCookie(),
   );
   if (!session) {
     return { ok: false as const, message: BOOKING_SAFE_MESSAGES.unauthenticated };

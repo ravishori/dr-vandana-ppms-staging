@@ -5,10 +5,7 @@ import { useState, useTransition } from "react";
 import {
   confirmMfaEnrollmentAction,
   practiceChangePasswordAction,
-  practiceForgotPasswordAction,
   practiceLoginAction,
-  practiceResetPasswordWithTokenAction,
-  practiceVerifyMobileResetOtpAction,
   startMfaEnrollmentAction,
   verifyMfaAction,
 } from "@/app/practice-auth/actions";
@@ -64,7 +61,7 @@ export function PracticeLoginForm({
             const result = await practiceLoginAction({
               email: String(form.get("email") ?? ""),
               password: String(form.get("password") ?? ""),
-              role,
+              rememberMe: form.get("rememberMe") === "on",
             });
             if (result && !result.ok) {
               setMessage(result.message);
@@ -75,13 +72,13 @@ export function PracticeLoginForm({
         <Message value={message} />
         <AppointmentField
           id={`${role}-email`}
-          label="Email or mobile number"
+          label="Email"
           required
         >
           <input
             id={`${role}-email`}
             name="email"
-            type="text"
+            type="email"
             autoComplete="username"
             required
             className={appointmentControlClassName}
@@ -102,8 +99,12 @@ export function PracticeLoginForm({
             Forgot password?
           </a>
         </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input name="rememberMe" type="checkbox" autoComplete="off" />
+          Remember me on this device
+        </label>
         <button type="submit" disabled={pending} className={identityButtonClassName}>
-          {pending ? "Signing in…" : "Continue"}
+          {pending ? "Signing in…" : "Sign in"}
         </button>
       </form>
     </IdentityShell>
@@ -180,220 +181,6 @@ export function PracticeChangePasswordForm({
           {pending ? "Saving…" : "Save new password"}
         </button>
       </form>
-    </IdentityShell>
-  );
-}
-
-export function PracticeForgotPasswordForm({
-  role,
-}: {
-  role: Extract<RoleName, "PSYCHOLOGIST" | "SUPER_ADMIN">;
-}) {
-  const [pending, startTransition] = useTransition();
-  const [message, setMessage] = useState<string | null>(null);
-  const [step, setStep] = useState<"request" | "otp" | "password" | "done">(
-    "request",
-  );
-  const [identifier, setIdentifier] = useState("");
-  const [resetToken, setResetToken] = useState<string | null>(null);
-  const loginHref =
-    role === "PSYCHOLOGIST"
-      ? "/psychologist/practice/login"
-      : "/super-admin/login";
-
-  return (
-    <IdentityShell kicker="Account recovery" title="Forgot password">
-      {step === "request" ? (
-        <>
-          <p>
-            Enter the email or verified mobile number for your practice account.
-            If the account is eligible, a verification message will be sent.
-            After resetting, you must sign in with your new password and
-            complete authenticator verification.
-          </p>
-          <form
-            className="space-y-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              const value = String(form.get("identifier") ?? "").trim();
-              startTransition(async () => {
-                const result = await practiceForgotPasswordAction(value);
-                if (!result.ok) {
-                  setMessage(result.message);
-                  return;
-                }
-                setIdentifier(value);
-                setMessage(result.message ?? null);
-                if (result.channelHint === "sms") {
-                  setStep("otp");
-                  return;
-                }
-                setStep("done");
-              });
-            }}
-          >
-            <Message value={message} />
-            <AppointmentField
-              id="forgot-identifier"
-              label="Email or mobile number"
-              required
-            >
-              <input
-                id="forgot-identifier"
-                name="identifier"
-                type="text"
-                autoComplete="username"
-                required
-                className={appointmentControlClassName}
-              />
-            </AppointmentField>
-            <button
-              type="submit"
-              disabled={pending}
-              className={identityButtonClassName}
-            >
-              {pending ? "Sending…" : "Send reset instructions"}
-            </button>
-          </form>
-        </>
-      ) : null}
-
-      {step === "otp" ? (
-        <>
-          <p>
-            Enter the 6-digit verification code sent to your mobile. This is not
-            your authenticator code.
-          </p>
-          <form
-            className="space-y-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              startTransition(async () => {
-                const result = await practiceVerifyMobileResetOtpAction({
-                  mobile: identifier,
-                  code: String(form.get("code") ?? ""),
-                });
-                if (!result.ok) {
-                  setMessage(result.message);
-                  return;
-                }
-                if (!result.resetToken) {
-                  setMessage("That verification code is not valid. Please try again.");
-                  return;
-                }
-                setResetToken(result.resetToken);
-                setMessage(null);
-                setStep("password");
-              });
-            }}
-          >
-            <Message value={message} />
-            <AppointmentField id="reset-otp" label="Verification code" required>
-              <input
-                id="reset-otp"
-                name="code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-                className={appointmentControlClassName}
-              />
-            </AppointmentField>
-            <button
-              type="submit"
-              disabled={pending}
-              className={identityButtonClassName}
-            >
-              {pending ? "Checking…" : "Verify code"}
-            </button>
-          </form>
-        </>
-      ) : null}
-
-      {step === "password" && resetToken ? (
-        <>
-          <p>
-            Choose a new password (at least 12 characters). You will still need
-            your authenticator app after signing in.
-          </p>
-          <form
-            className="space-y-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              startTransition(async () => {
-                const result = await practiceResetPasswordWithTokenAction({
-                  token: resetToken,
-                  password: String(form.get("password") ?? ""),
-                  passwordConfirm: String(form.get("passwordConfirm") ?? ""),
-                });
-                if (!result.ok) {
-                  setMessage(result.message);
-                  return;
-                }
-                setMessage(result.message ?? null);
-                setResetToken(null);
-                setStep("done");
-              });
-            }}
-          >
-            <Message value={message} />
-            <AppointmentField id="reset-password" label="New password" required>
-              <input
-                id="reset-password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                required
-                className={appointmentControlClassName}
-              />
-            </AppointmentField>
-            <AppointmentField
-              id="reset-password-confirm"
-              label="Confirm new password"
-              required
-            >
-              <input
-                id="reset-password-confirm"
-                name="passwordConfirm"
-                type="password"
-                autoComplete="new-password"
-                required
-                className={appointmentControlClassName}
-              />
-            </AppointmentField>
-            <button
-              type="submit"
-              disabled={pending}
-              className={identityButtonClassName}
-            >
-              {pending ? "Saving…" : "Save new password"}
-            </button>
-          </form>
-        </>
-      ) : null}
-
-      {step === "done" ? (
-        <div className="space-y-5">
-          <Message
-            value={
-              message ??
-              "If the account is eligible, a verification message has been sent."
-            }
-          />
-          <p className="text-sm">
-            After resetting, sign in with your new password and authenticator
-            code.
-          </p>
-        </div>
-      ) : null}
-
-      <p className="mt-6 text-sm">
-        <a className="underline" href={loginHref}>
-          Back to sign in
-        </a>
-      </p>
     </IdentityShell>
   );
 }

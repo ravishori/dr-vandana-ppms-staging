@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "node:test";
+import { after, afterEach, before, describe, it } from "node:test";
 
 import { eq } from "drizzle-orm";
 
@@ -103,6 +103,17 @@ async function principalForSession(
 }
 
 describe("phase 1 identity foundation", () => {
+  // These suites cover the preserved MFA implementation, so they run with MFA re-activated
+  // (PSYCHOLOGIST_MFA_MODE=required). The release default is password_only.
+  const previousMfaMode = process.env.PSYCHOLOGIST_MFA_MODE;
+  before(() => {
+    process.env.PSYCHOLOGIST_MFA_MODE = "required";
+  });
+  after(() => {
+    if (previousMfaMode === undefined) delete process.env.PSYCHOLOGIST_MFA_MODE;
+    else process.env.PSYCHOLOGIST_MFA_MODE = previousMfaMode;
+  });
+
   const worlds: IdentityTestWorld[] = [];
 
   afterEach(async () => {

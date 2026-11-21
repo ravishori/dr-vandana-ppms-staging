@@ -10,7 +10,11 @@
  *    makes application startup fail. The Phase 2 real-data gate removes this lock.
  *
  * Psychologist MFA mode (component 9):
- *  - `PSYCHOLOGIST_MFA_MODE` is `required` (default when unset or empty) or `deferred`.
+ *  - `PSYCHOLOGIST_MFA_MODE` is `password_only` (default when unset or empty), `required`
+ *    or `deferred`. `password_only` is the approved current release policy: psychologists and
+ *    patients sign in with email and password. The existing TOTP / recovery-code
+ *    implementation is PRESERVED and dormant; setting `required` re-activates it for
+ *    psychologists with no rebuild (see docs/ppms/MFA_DORMANT_CAPABILITY.md).
  *    Any other value (including a different case) is invalid and stops startup.
  *  - `deferred` is honoured only when ALL hold: APP_ENVIRONMENT is explicitly `local` or
  *    `staging`, clinical access is off, patient registration is off, and no account-level MFA
@@ -65,7 +69,7 @@ export function isPatientRegistrationEnabled(env: Env = process.env): boolean {
   return env.PATIENT_REGISTRATION_ENABLED?.trim() === "true";
 }
 
-export const PSYCHOLOGIST_MFA_MODES = ["required", "deferred"] as const;
+export const PSYCHOLOGIST_MFA_MODES = ["password_only", "required", "deferred"] as const;
 export type PsychologistMfaMode = (typeof PSYCHOLOGIST_MFA_MODES)[number];
 
 /**
@@ -75,7 +79,7 @@ export type PsychologistMfaMode = (typeof PSYCHOLOGIST_MFA_MODES)[number];
 export const ACCOUNT_LEVEL_MFA_WAIVERS_SUPPORTED = false;
 
 export type PsychologistMfaModeResolution = {
-  /** The configured mode; `required` when unset or empty. */
+  /** The configured mode; `password_only` when unset or empty (the approved release policy). */
   requested: PsychologistMfaMode;
   /** False when a non-empty value is not exactly `required` or `deferred`. */
   valid: boolean;
@@ -84,7 +88,7 @@ export type PsychologistMfaModeResolution = {
 export function resolvePsychologistMfaMode(env: Env = process.env): PsychologistMfaModeResolution {
   const raw = env.PSYCHOLOGIST_MFA_MODE?.trim();
   if (!raw) {
-    return { requested: "required", valid: true };
+    return { requested: "password_only", valid: true };
   }
   if ((PSYCHOLOGIST_MFA_MODES as readonly string[]).includes(raw)) {
     return { requested: raw as PsychologistMfaMode, valid: true };
@@ -113,9 +117,13 @@ export function psychologistMfaDeferralBlockers(env: Env = process.env): string[
 /** The mode actually applied: `deferred` only for a valid request with no blockers. */
 export function effectivePsychologistMfaMode(env: Env = process.env): PsychologistMfaMode {
   const resolved = resolvePsychologistMfaMode(env);
+  if (resolved.valid && resolved.requested === "password_only") {
+    return "password_only";
+  }
   if (resolved.valid && resolved.requested === "deferred" && psychologistMfaDeferralBlockers(env).length === 0) {
     return "deferred";
   }
+  // `required`, an invalid value, or a forbidden deferral: fail closed to MFA.
   return "required";
 }
 
@@ -129,7 +137,7 @@ export function isMfaRequiredForRole(role: string, env: Env = process.env): bool
     return true;
   }
   if (role === "PSYCHOLOGIST") {
-    return effectivePsychologistMfaMode(env) !== "deferred";
+    return effectivePsychologistMfaMode(env) === "required";
   }
   return false;
 }
@@ -186,7 +194,7 @@ export function runtimeEnvironmentProblems(env: Env = process.env): RuntimeEnvir
     problems.push({
       severity: "ERROR",
       code: "PSYCHOLOGIST_MFA_MODE_INVALID",
-      message: "PSYCHOLOGIST_MFA_MODE must be exactly required or deferred (or unset for required).",
+      message: "PSYCHOLOGIST_MFA_MODE must be exactly password_only, required or deferred (or unset for password_only).",
     });
   } else if (mfa.requested === "deferred") {
     const blockers = psychologistMfaDeferralBlockers(env);

@@ -28,6 +28,10 @@ export type LoginResult =
       mfaEnrolled: boolean;
       mustChangePassword: boolean;
       expiresAt: Date;
+      /** True when a Remember Me session was created (persistent cookie). */
+      remembered: boolean;
+      /** Cookie lifetime for a Remember Me session. */
+      absoluteExpiresAt: Date;
     }
   | {
       ok: false;
@@ -55,6 +59,10 @@ export async function loginWithPassword(
     ip: string;
     userAgent?: string;
     expectedRole?: RoleName;
+    /** Remember Me: longer, role-specific session policy. Ignored for SUPER_ADMIN. */
+    rememberMe?: boolean;
+    /** Token of any session already held by this browser; it is revoked on success (rotation). */
+    previousSessionToken?: string;
   },
 ): Promise<LoginResult> {
   if (!ctx.config.sessionSecret) {
@@ -200,7 +208,15 @@ export async function loginWithPassword(
     ip: input.ip,
     userAgent: input.userAgent,
     mfaCompleted: !mfaRequired,
+    remember: input.rememberMe === true && !roleList.includes("SUPER_ADMIN"),
   });
+  // Rotation: a login never reuses an existing session identifier.
+  if (input.previousSessionToken) {
+    const previous = await readSession(ctx, input.previousSessionToken);
+    if (previous && previous.sessionId !== session.sessionId) {
+      await revokeSession(ctx, previous.sessionId, previous.userId);
+    }
+  }
   await touchLastLogin(ctx, user.id);
   await recordSecurityEvent(ctx, {
     userId: user.id,
@@ -224,6 +240,8 @@ export async function loginWithPassword(
     mfaEnrolled,
     mustChangePassword: user.mustChangePassword === true,
     expiresAt: session.expiresAt,
+    remembered: input.rememberMe === true && !roleList.includes("SUPER_ADMIN"),
+    absoluteExpiresAt: session.absoluteExpiresAt,
   };
 }
 
