@@ -98,6 +98,10 @@ export async function practiceLoginAction(input: {
   password: string;
   role: Extract<RoleName, "PSYCHOLOGIST" | "SUPER_ADMIN">;
 }): Promise<PracticeAuthResult> {
+  // The role comes from the client: only the psychologist portal exists in this release.
+  if (input.role !== "PSYCHOLOGIST") {
+    return { ok: false, message: SAFE_MESSAGES.unauthorized };
+  }
   const identity = createAppIdentityContext();
   if (!identity.ok) {
     return { ok: false, message: SAFE_MESSAGES.notConfigured };
