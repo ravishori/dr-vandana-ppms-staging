@@ -23,13 +23,8 @@ import { hashPassword } from "@/lib/identity/password-hash";
 /** Fixed synthetic identity — not caller-controlled. */
 export const SYNTHETIC_STAGING_PATIENT = {
   displayName: "O-B-05E Synthetic Patient",
-  /**
-   * Designated staging mailbox is ravishori@gmail.com, but that address is
-   * already bound to SUPER_ADMIN on staging. Gmail plus-addressing delivers
-   * to the same inbox while keeping a distinct users.email_normalized row.
-   * Application normalizeEmail does not collapse plus-tags.
-   */
-  email: "ravishori+ob05e-synthetic-patient@gmail.com",
+  /** Reserved .invalid domain (RFC 2606): can never receive mail, so no real mailbox is involved. */
+  email: "patient001@example.invalid",
   mobile: "+919000000501",
 } as const;
 
