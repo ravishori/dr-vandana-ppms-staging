@@ -7,7 +7,9 @@
  *  - CLINICAL_ACCESS_ENABLED is exactly `false` (explicitly set, not merely absent);
  *  - PATIENT_REGISTRATION_ENABLED is not `true`;
  *  - STAGING_SEED_ENABLED is exactly `true` (explicit operator opt-in);
- *  - STAGING_SEED_PASSWORD is present (never printed);
+ *  - each account has its OWN credential in its own variable (STAGING_SEED_PSYCHOLOGIST_PASSWORD,
+ *    STAGING_SEED_PATIENT001_PASSWORD, STAGING_SEED_PATIENT002_PASSWORD), each 12+ characters, all different
+ *    (never printed, never stored in the repository);
  *  - DATABASE_URL passes `assertStagingMigrateTarget` (Neon Singapore direct endpoint, database ppms_staging;
  *    production, pooled, local and unknown targets are refused). That guard is reused unchanged.
  * Identities are fixed constants on the reserved `.invalid` domain; nothing about them is caller-controlled.
@@ -29,10 +31,13 @@ import {
 } from "@/lib/identity/verification";
 
 export const STAGING_SEED_ACCOUNTS = [
-  { role: "PSYCHOLOGIST", email: "psychologist001@example.invalid", mobile: "9876500201", displayName: "Synthetic Psychologist" },
-  { role: "PATIENT", email: "patient001@example.invalid", mobile: "9876500202", displayName: "Synthetic Patient One" },
-  { role: "PATIENT", email: "patient002@example.invalid", mobile: "9876500203", displayName: "Synthetic Patient Two" },
+  { role: "PSYCHOLOGIST", email: "psychologist001@example.invalid", mobile: "9876500201", displayName: "Synthetic Psychologist", passwordVar: "STAGING_SEED_PSYCHOLOGIST_PASSWORD" },
+  { role: "PATIENT", email: "patient001@example.invalid", mobile: "9876500202", displayName: "Synthetic Patient One", passwordVar: "STAGING_SEED_PATIENT001_PASSWORD" },
+  { role: "PATIENT", email: "patient002@example.invalid", mobile: "9876500203", displayName: "Synthetic Patient Two", passwordVar: "STAGING_SEED_PATIENT002_PASSWORD" },
 ] as const;
+
+export type StagingSeedPasswordVar = (typeof STAGING_SEED_ACCOUNTS)[number]["passwordVar"];
+export const STAGING_SEED_MIN_PASSWORD_LENGTH = 12;
 
 export type StagingSeedGuardResult = { ok: true } | { ok: false; reasons: string[] };
 
@@ -53,9 +58,16 @@ export function evaluateStagingSeedGuards(env: Env = process.env): StagingSeedGu
   if (env.STAGING_SEED_ENABLED?.trim() !== "true") {
     reasons.push("STAGING_SEED_ENABLED must be exactly true.");
   }
-  const password = env.STAGING_SEED_PASSWORD;
-  if (!password || password.length < 12) {
-    reasons.push("STAGING_SEED_PASSWORD must be set (at least 12 characters).");
+  const seen = new Set<string>();
+  for (const account of STAGING_SEED_ACCOUNTS) {
+    const value = env[account.passwordVar];
+    if (!value || value.length < STAGING_SEED_MIN_PASSWORD_LENGTH) {
+      reasons.push(`${account.passwordVar} must be set (at least ${STAGING_SEED_MIN_PASSWORD_LENGTH} characters).`);
+    } else if (seen.has(value)) {
+      reasons.push(`${account.passwordVar} must differ from the other seed credentials.`);
+    } else {
+      seen.add(value);
+    }
   }
   const target = assertStagingMigrateTarget(env.DATABASE_URL);
   if (!target.ok) {
@@ -75,7 +87,8 @@ export type StagingSeedRow = { email: string; role: string; status: StagingSeedS
 export async function seedStagingAccounts(
   ctx: IdentityContext,
   deps: {
-    password: string;
+    /** One independent credential per account. Never logged. */
+    passwords: Record<StagingSeedPasswordVar, string>;
     email: ReturnType<typeof createMemoryEmailService>;
     otpProvider: ReturnType<typeof createTestOtpProvider>;
   },
@@ -91,10 +104,11 @@ export async function seedStagingAccounts(
       rows.push({ email: account.email, role: account.role, status: "exists" });
       continue;
     }
+    const password = deps.passwords[account.passwordVar];
     const ok =
       account.role === "PSYCHOLOGIST"
-        ? await createPsychologist(ctx, deps.password, account)
-        : await createPatient(ctx, deps, account);
+        ? await createPsychologist(ctx, password, account)
+        : await createPatient(ctx, { password, email: deps.email, otpProvider: deps.otpProvider }, account);
     rows.push({ email: account.email, role: account.role, status: ok ? "created" : "failed" });
   }
   return rows;

@@ -16,16 +16,23 @@ import {
 import { createIdentityTestWorld, type IdentityTestWorld } from "@/lib/identity/test-harness";
 
 const PW = "SuperSecretSeedPass-123";
+const PW_PSY = "PsychSeedCredential-Aa1";
+const PW_P1 = "PatientOneCredential-Bb2";
+const PW_P2 = "PatientTwoCredential-Cc3";
+const ALL_PW = [PW_PSY, PW_P1, PW_P2];
 const URL_PW = "UrlPassw0rd9";
 const GOOD_URL = `postgres://owner:${URL_PW}@ep-quiet-123.ap-southeast-1.aws.neon.tech/ppms_staging?sslmode=require`;
 const GOOD_ENV: Record<string, string> = {
   APP_ENVIRONMENT: "staging",
   CLINICAL_ACCESS_ENABLED: "false",
   STAGING_SEED_ENABLED: "true",
-  STAGING_SEED_PASSWORD: PW,
+  STAGING_SEED_PSYCHOLOGIST_PASSWORD: PW_PSY,
+  STAGING_SEED_PATIENT001_PASSWORD: PW_P1,
+  STAGING_SEED_PATIENT002_PASSWORD: PW_P2,
   DATABASE_URL: GOOD_URL,
 };
 const ROOT = process.cwd();
+const PASSWORDS = { STAGING_SEED_PSYCHOLOGIST_PASSWORD: PW_PSY, STAGING_SEED_PATIENT001_PASSWORD: PW_P1, STAGING_SEED_PATIENT002_PASSWORD: PW_P2 } as const;
 
 describe("staging seed guards", () => {
   it("passes only for the exact staging configuration", () => {
@@ -43,8 +50,15 @@ describe("staging seed guards", () => {
     ["registration enabled", { PATIENT_REGISTRATION_ENABLED: "true" }],
     ["seed flag missing", { STAGING_SEED_ENABLED: undefined }],
     ["seed flag not exact", { STAGING_SEED_ENABLED: "yes" }],
-    ["password missing", { STAGING_SEED_PASSWORD: undefined }],
-    ["password too short", { STAGING_SEED_PASSWORD: "short" }],
+    ["psychologist password missing", { STAGING_SEED_PSYCHOLOGIST_PASSWORD: undefined }],
+    ["psychologist password too short", { STAGING_SEED_PSYCHOLOGIST_PASSWORD: "elevenchars" }],
+    ["patient001 password missing", { STAGING_SEED_PATIENT001_PASSWORD: undefined }],
+    ["patient001 password too short", { STAGING_SEED_PATIENT001_PASSWORD: "short" }],
+    ["patient002 password missing", { STAGING_SEED_PATIENT002_PASSWORD: "" }],
+    ["patient002 password too short", { STAGING_SEED_PATIENT002_PASSWORD: "short" }],
+    ["legacy shared password only", { STAGING_SEED_PSYCHOLOGIST_PASSWORD: undefined, STAGING_SEED_PATIENT001_PASSWORD: undefined, STAGING_SEED_PATIENT002_PASSWORD: undefined, STAGING_SEED_PASSWORD: PW }],
+    ["two accounts share a credential", { STAGING_SEED_PATIENT001_PASSWORD: PW_PSY }],
+    ["all accounts share a credential", { STAGING_SEED_PATIENT001_PASSWORD: PW_PSY, STAGING_SEED_PATIENT002_PASSWORD: PW_PSY }],
     ["database missing", { DATABASE_URL: undefined }],
     ["local database", { DATABASE_URL: `postgres://u:${URL_PW}@127.0.0.1:54329/ppms_local_x` }],
     ["system postgres", { DATABASE_URL: `postgres://u:${URL_PW}@localhost:5432/ppms_staging` }],
@@ -90,23 +104,23 @@ describe("staging seed is idempotent and never resets credentials", () => {
   it("creates the accounts once, a second run changes nothing, and an existing password is preserved", async () => {
     const w = await createIdentityTestWorld();
     worlds.push(w);
-    const deps = { password: PW, email: w.email, otpProvider: w.otpProvider };
+    const deps = { passwords: PASSWORDS, email: w.email, otpProvider: w.otpProvider };
 
     const first = await seedStagingAccounts(w.ctx, deps);
     assert.deepEqual(first.map((r) => r.status), ["created", "created", "created"]);
     const before = await w.ctx.db.select({ id: users.id, email: users.emailNormalized, hash: users.passwordHash }).from(users);
     assert.equal(before.length, 3);
 
-    const second = await seedStagingAccounts(w.ctx, { ...deps, password: "A-Completely-Different-Pass-9" });
+    const second = await seedStagingAccounts(w.ctx, { ...deps, passwords: { STAGING_SEED_PSYCHOLOGIST_PASSWORD: "A-Completely-Different-Pass-9", STAGING_SEED_PATIENT001_PASSWORD: "Another-Different-Pass-8x", STAGING_SEED_PATIENT002_PASSWORD: "Yet-Another-Different-Pass-7" } });
     assert.deepEqual(second.map((r) => r.status), ["exists", "exists", "exists"]);
     const after = await w.ctx.db.select({ id: users.id, email: users.emailNormalized, hash: users.passwordHash }).from(users);
     assert.deepEqual(after.sort((a, b) => a.email.localeCompare(b.email)), before.sort((a, b) => a.email.localeCompare(b.email)));
 
-    const original = await loginWithPassword(w.ctx, { email: "psychologist001@example.invalid", password: PW, ip: "203.0.113.9", expectedRole: "PSYCHOLOGIST" });
+    const original = await loginWithPassword(w.ctx, { email: "psychologist001@example.invalid", password: PW_PSY, ip: "203.0.113.9", expectedRole: "PSYCHOLOGIST" });
     assert.equal(original.ok, true, "the first password still works");
     const replaced = await loginWithPassword(w.ctx, { email: "psychologist001@example.invalid", password: "A-Completely-Different-Pass-9", ip: "203.0.113.10", expectedRole: "PSYCHOLOGIST" });
     assert.equal(replaced.ok, false, "the second run did not reset the password");
-    const patient = await loginWithPassword(w.ctx, { email: "patient001@example.invalid", password: PW, ip: "203.0.113.11", expectedRole: "PATIENT" });
+    const patient = await loginWithPassword(w.ctx, { email: "patient001@example.invalid", password: PW_P1, ip: "203.0.113.11", expectedRole: "PATIENT" });
     assert.equal(patient.ok, true);
   });
 
@@ -120,17 +134,49 @@ describe("staging seed is idempotent and never resets credentials", () => {
       displayName: "Synthetic Psychologist",
     });
     assert.equal(pre.ok, true);
-    const again = await seedStagingAccounts(w.ctx, { password: PW, email: w.email, otpProvider: w.otpProvider });
+    const again = await seedStagingAccounts(w.ctx, { passwords: PASSWORDS, email: w.email, otpProvider: w.otpProvider });
     assert.deepEqual(again.map((r) => r.status), ["exists", "created", "created"]);
     assert.equal((await w.ctx.db.select({ id: users.id }).from(users)).length, 3);
     const kept = await loginWithPassword(w.ctx, { email: "psychologist001@example.invalid", password: "Pre-Existing-Password-42", ip: "203.0.113.20", expectedRole: "PSYCHOLOGIST" });
     assert.equal(kept.ok, true, "the pre-existing credential is untouched");
   });
 
+  it("each account has its own credential: a password only opens its own account", async () => {
+    const w = await createIdentityTestWorld();
+    worlds.push(w);
+    await seedStagingAccounts(w.ctx, { passwords: PASSWORDS, email: w.email, otpProvider: w.otpProvider });
+    const accounts = [
+      ["psychologist001@example.invalid", "PSYCHOLOGIST", PW_PSY],
+      ["patient001@example.invalid", "PATIENT", PW_P1],
+      ["patient002@example.invalid", "PATIENT", PW_P2],
+    ] as const;
+    let n = 40;
+    for (const [email, role, own] of accounts) {
+      const ok = await loginWithPassword(w.ctx, { email, password: own, ip: `203.0.113.${(n += 1)}`, expectedRole: role });
+      assert.equal(ok.ok, true, email);
+      for (const other of ALL_PW.filter((p) => p !== own)) {
+        const bad = await loginWithPassword(w.ctx, { email, password: other, ip: `203.0.113.${(n += 1)}`, expectedRole: role });
+        assert.equal(bad.ok, false, `${email} must reject another account's credential`);
+      }
+    }
+  });
+
+  it("source never contains a literal credential and the library does not log", () => {
+    const lib = readFileSync(join(ROOT, "src/lib/identity/staging-seed.ts"), "utf8");
+    const script = readFileSync(join(ROOT, "scripts/seed-staging.ts"), "utf8");
+    assert.ok(!/console\./.test(lib));
+    assert.ok(!/passwordHash|hashPassword/.test(script), "the script never touches hashes");
+    for (const text of [lib, script]) {
+      for (const var_ of ["STAGING_SEED_PSYCHOLOGIST_PASSWORD", "STAGING_SEED_PATIENT001_PASSWORD", "STAGING_SEED_PATIENT002_PASSWORD"]) {
+        assert.ok(!new RegExp(`${var_}\s*=\s*["'\`]`).test(text));
+      }
+    }
+  });
+
   it("sends no real email and exposes no clinical data", async () => {
     const w = await createIdentityTestWorld();
     worlds.push(w);
-    await seedStagingAccounts(w.ctx, { password: PW, email: w.email, otpProvider: w.otpProvider });
+    await seedStagingAccounts(w.ctx, { passwords: PASSWORDS, email: w.email, otpProvider: w.otpProvider });
     for (const m of w.email.messages) {
       assert.ok(m.to.endsWith("@example.invalid"));
     }
@@ -145,7 +191,7 @@ describe("scripts/seed-staging.ts (run as a real process)", () => {
     return { code: r.status, out: `${r.stdout}${r.stderr}` };
   }
   const assertNoSecrets = (out: string) => {
-    for (const secret of [PW, URL_PW, "ep-quiet-123", "neon.tech", "owner:"]) {
+    for (const secret of [PW, ...ALL_PW, URL_PW, "ep-quiet-123", "neon.tech", "owner:"]) {
       assert.ok(!out.includes(secret), `output must not contain ${secret}`);
     }
   };

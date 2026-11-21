@@ -3,7 +3,7 @@
  * Not a route, not a server action, not imported by the application.
  *
  * Refuses unless every guard in evaluateStagingSeedGuards holds. Never prints the database URL,
- * password, tokens or OTPs. `--dry-run` (or STAGING_SEED_DRY_RUN=true) validates the guards and
+ * passwords, hashes, tokens or OTPs. `--dry-run` (or STAGING_SEED_DRY_RUN=true) validates the guards and
  * lists what would be created WITHOUT connecting to any database.
  * Re-running is safe: existing accounts are left untouched (credentials are never reset).
  */
@@ -20,6 +20,8 @@ import {
   evaluateStagingSeedGuards,
   planStagingSeed,
   seedStagingAccounts,
+  STAGING_SEED_ACCOUNTS,
+  type StagingSeedPasswordVar,
   type StagingSeedRow,
 } from "../src/lib/identity/staging-seed";
 
@@ -46,7 +48,9 @@ async function main() {
   }
 
   const url = process.env.DATABASE_URL as string;
-  const password = process.env.STAGING_SEED_PASSWORD as string;
+  const passwords = Object.fromEntries(
+    STAGING_SEED_ACCOUNTS.map((a) => [a.passwordVar, process.env[a.passwordVar] as string]),
+  ) as Record<StagingSeedPasswordVar, string>;
   const sql = postgres(url, { max: 1, prepare: false });
   try {
     const db = drizzle(sql, { schema: practiceSchema });
@@ -65,7 +69,7 @@ async function main() {
     const otpProvider = createTestOtpProvider();
     const base = { db, config, now: () => new Date(), email, rateLimit: createMemoryRateLimiter() };
     const ctx = { ...base, otp: createOtpService(base, otpProvider) };
-    const rows = await seedStagingAccounts(ctx, { password, email, otpProvider });
+    const rows = await seedStagingAccounts(ctx, { passwords, email, otpProvider });
     print(rows);
     if (rows.some((row) => row.status === "failed")) {
       process.stderr.write("One or more accounts could not be created.\n");
