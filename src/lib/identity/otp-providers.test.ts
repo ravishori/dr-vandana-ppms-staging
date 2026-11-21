@@ -135,31 +135,31 @@ describe("phase 2a otp infrastructure", () => {
         assert.equal(getSmtpTransportConfig().ok, false);
         assert.equal(loadTwilioSmsConfig().ok, false);
 
-        process.env.SMTP_SERVER = "smtp.gmail.com";
+        // Production's SMTP variable names and rules (no aliases, no From fallback).
+        process.env.SMTP_HOST = "smtp.example.test";
         process.env.SMTP_PORT = "587";
-        process.env.SMTP_EMAIL = "ravishori@gmail.com";
+        process.env.SMTP_USER = "sender@example.test";
         process.env.SMTP_PASSWORD = "app-password-not-a-real-secret";
+        assert.equal(
+          getSmtpConfigurationStatus().status,
+          "SMTP NOT CONFIGURED",
+          "SMTP_FROM_EMAIL is required; there is no fallback to the SMTP user",
+        );
+        process.env.SMTP_FROM_EMAIL = "sender@example.test";
         assert.equal(getSmtpConfigurationStatus().status, "SMTP CONFIGURED");
         const smtp = getSmtpTransportConfig();
         assert.equal(smtp.ok, true);
         if (smtp.ok) {
-          assert.equal(smtp.config.host, "smtp.gmail.com");
+          assert.equal(smtp.config.host, "smtp.example.test");
           assert.equal(smtp.config.port, 587);
-          assert.equal(smtp.config.user, "ravishori@gmail.com");
-          assert.equal(smtp.config.fromEmail, "ravishori@gmail.com");
+          assert.equal(smtp.config.user, "sender@example.test");
+          assert.equal(smtp.config.fromEmail, "sender@example.test");
         }
-
-        // Canonical names win over legacy aliases when both are set.
-        process.env.SMTP_HOST = "smtp.legacy.example";
-        process.env.SMTP_USER = "legacy-user@example.test";
-        process.env.SMTP_FROM_EMAIL = "from-override@example.test";
-        const preferred = getSmtpTransportConfig();
-        assert.equal(preferred.ok, true);
-        if (preferred.ok) {
-          assert.equal(preferred.config.host, "smtp.gmail.com");
-          assert.equal(preferred.config.user, "ravishori@gmail.com");
-          assert.equal(preferred.config.fromEmail, "from-override@example.test");
-        }
+        // Alias names from Lineage B are not honoured.
+        delete process.env.SMTP_HOST;
+        process.env.SMTP_SERVER = "smtp.alias.example";
+        assert.equal(getSmtpConfigurationStatus().status, "SMTP NOT CONFIGURED");
+        delete process.env.SMTP_SERVER;
 
         process.env.TWILIO_ACCOUNT_SID = "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
         process.env.TWILIO_AUTH_TOKEN = "token-not-a-real-secret";
