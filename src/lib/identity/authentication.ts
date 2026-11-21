@@ -208,6 +208,7 @@ export async function loginWithPassword(
     ip: input.ip,
     userAgent: input.userAgent,
     mfaCompleted: !mfaRequired,
+    passwordOnly: !mfaRequired && roleList.includes("PSYCHOLOGIST"),
     remember: input.rememberMe === true && !roleList.includes("SUPER_ADMIN"),
   });
   // Rotation: a login never reuses an existing session identifier.

@@ -1,10 +1,24 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { appendAuditLog, recordSecurityEvent } from "@/lib/identity/audit";
+import { isMfaRequiredForRole } from "@/config/runtime-environment";
 import type { RoleName } from "@/lib/identity/constants";
 import type { IdentityContext } from "@/lib/identity/context";
 import { generateOpaqueToken, generateUuid, hashWithSecret } from "@/lib/identity/crypto";
 import { roles, sessions, userRoles, users } from "@/lib/identity/schema";
+
+/**
+ * A session authenticated by password alone under the `password_only` policy carries this marker
+ * in `mfa_completed_at` (the Unix epoch can never be a real MFA time). It means "MFA was not
+ * performed and was not required then". If MFA later becomes required for the account's role,
+ * `readSession` rejects such a session, so the user must sign in again and complete TOTP.
+ * No schema change is needed.
+ */
+export const PASSWORD_ONLY_SESSION_MARKER = new Date(0);
+
+export function isPasswordOnlyMarker(value: Date | null | undefined): boolean {
+  return value instanceof Date && value.getTime() === 0;
+}
 
 export type SessionTtl = {
   idleMs: number;
@@ -71,6 +85,8 @@ export async function createSession(
     userAgent?: string;
     mfaCompleted: boolean;
     remember?: boolean;
+    /** Password-only sign-in of a role that could be made to require MFA later. */
+    passwordOnly?: boolean;
   },
 ): Promise<{ sessionId: string; token: string; expiresAt: Date; absoluteExpiresAt: Date }> {
   if (!ctx.config.sessionSecret) {
@@ -96,7 +112,11 @@ export async function createSession(
     userAgentHash: input.userAgent
       ? hashWithSecret("user-agent", input.userAgent, ctx.config.sessionSecret)
       : null,
-    mfaCompletedAt: input.mfaCompleted ? now : null,
+    mfaCompletedAt: input.passwordOnly
+      ? PASSWORD_ONLY_SESSION_MARKER
+      : input.mfaCompleted
+        ? now
+        : null,
     absoluteExpiresAt,
   });
   return { sessionId, token, expiresAt, absoluteExpiresAt };
@@ -156,6 +176,25 @@ export async function readSession(
     roleNames,
     isRememberedSession(ctx, roleNames, row.createdAt, row.absoluteExpiresAt),
   );
+  // MFA policy is evaluated on every read, so a change of PSYCHOLOGIST_MFA_MODE applies at once.
+  const mfaRequiredNow = roleNames.some((role) => isMfaRequiredForRole(role));
+  const passwordOnly = isPasswordOnlyMarker(row.mfaCompletedAt);
+  if (passwordOnly && mfaRequiredNow) {
+    // Authenticated without MFA under the old policy: no longer acceptable. Revoke it.
+    await ctx.db
+      .update(sessions)
+      .set({ revokedAt: now })
+      .where(and(eq(sessions.id, row.id), isNull(sessions.revokedAt)));
+    await recordSecurityEvent(ctx, {
+      userId: row.userId,
+      eventType: "SESSION_REVOKED",
+      metadata: { sessionId: row.id, reason: "mfa_policy_required" },
+    });
+    return null;
+  }
+  const mfaCompleted = passwordOnly
+    ? true
+    : Boolean(row.mfaCompletedAt) || !mfaRequiredNow;
   const nextExpiry = new Date(
     Math.min(now.getTime() + ttl.idleMs, row.absoluteExpiresAt.getTime()),
   );
@@ -166,7 +205,7 @@ export async function readSession(
   return {
     sessionId: row.id,
     userId: row.userId,
-    mfaCompleted: Boolean(row.mfaCompletedAt),
+    mfaCompleted,
     expiresAt: nextExpiry,
   };
 }
@@ -180,7 +219,7 @@ export async function isSessionMfaCompleted(
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  return Boolean(row?.mfaCompletedAt);
+  return Boolean(row?.mfaCompletedAt) && !isPasswordOnlyMarker(row?.mfaCompletedAt);
 }
 
 export async function markSessionMfaCompleted(

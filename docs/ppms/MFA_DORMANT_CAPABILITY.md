@@ -47,9 +47,13 @@ These files used the static `MFA_REQUIRED_ROLES` list; they now ask `isMfaRequir
 ## Activating MFA later
 
 1. Set `PSYCHOLOGIST_MFA_MODE=required` (and keep `MFA_ENCRYPTION_KEY` configured).
-2. Sessions created while `password_only` carry `mfa_completed_at` and stay valid until their idle/absolute
-   expiry. To force everyone through MFA at activation, revoke all sessions once
-   (`revokeAllUserSessions` per user, or a one-off update of `sessions.revoked_at`).
+2. **No manual session revocation is needed.** Psychologist sessions created by password alone carry a marker
+   (`mfa_completed_at` = Unix epoch, see `PASSWORD_ONLY_SESSION_MARKER` in `src/lib/identity/sessions.ts`). The
+   moment the mode is `required`, `readSession` rejects and revokes them, so those users sign in again with their
+   password and then complete TOTP (or enrolment). Revocation is permanent: switching back to `password_only`
+   does not resurrect them. A session still waiting for MFA when the mode returns to `password_only` becomes usable.
+   Patient sessions are never affected. Limitation: sessions created before this marker existed cannot be told apart
+   from MFA-verified ones; none exist outside local development.
 3. Existing psychologists enrol on their next sign-in (`/psychologist/practice/mfa?enroll=1`).
 4. Clinical permissions additionally require `effectivePsychologistMfaMode() === "required"` once the Phase 2
    clinical lock is lifted.
