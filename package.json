@@ -10,6 +10,7 @@
     "test": "node scripts/run-unit-tests.mjs",
     "db:migrate": "tsx scripts/migrate-identity.ts",
     "db:provision": "tsx scripts/provision-identity-user.ts",
+    "notifications:process": "tsx scripts/process-notifications.ts",
     "identity:gates": "tsx scripts/check-identity-production-gates.ts",
     "production:gates": "tsx scripts/check-production-gates.ts",
     "curriculum:qa": "tsx scripts/run-curriculum-qa.ts",
