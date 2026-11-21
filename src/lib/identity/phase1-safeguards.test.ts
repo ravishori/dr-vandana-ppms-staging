@@ -73,10 +73,13 @@ describe("preserved authentication protections", () => {
     assert.deepEqual(importers, []);
   });
 
-  it("introduces no clinical-access switch yet and no routes for identity", () => {
-    assert.equal(
-      walk(join(ROOT, "src", "app")).some((f) => /[\\/](patient|psychologist|super-admin)[\\/]/.test(f)),
-      false,
+  it("serves no private routes yet: only the neutral psychologist layout exists", () => {
+    const privateFiles = walk(join(ROOT, "src", "app")).filter((f) =>
+      /[\\/](patient|psychologist|super-admin)[\\/]/.test(f),
     );
+    // Pages and route handlers belong to later components; a layout alone serves nothing.
+    const servable = privateFiles.filter((f) => /[\\/](page|route)\.(ts|tsx)$/.test(f));
+    assert.ok(privateFiles.length >= 1, "the neutral psychologist layout must be found (guards against a vacuous check)");
+    assert.deepEqual(servable, []);
   });
 });
