@@ -8,14 +8,31 @@ import {
   resolveAppointmentRateLimitStoreMode,
 } from "@/config/appointment-submission";
 import { isAiLlmConfigured } from "@/config/ai";
+import {
+  assertRuntimeEnvironmentSafe,
+  runtimeEnvironmentProblems,
+} from "@/config/runtime-environment";
 import { logStructured } from "@/lib/observability/logger";
 
 /**
- * Non-throwing startup validation for required server configuration.
- * Logs safe operational warnings only — never secret values.
+ * Startup validation for required server configuration.
+ * Existing checks only log safe operational warnings (never secret values) and never throw.
+ * The one exception is the runtime-environment guard, which is deliberately fail-closed:
+ * a blocking problem (for example CLINICAL_ACCESS_ENABLED=true before Phase 2) throws and
+ * stops application startup.
  */
 export function validateServerConfigAtStartup(): void {
+  assertRuntimeEnvironmentSafe();
   try {
+    for (const problem of runtimeEnvironmentProblems()) {
+      logStructured(problem.severity, {
+        code: problem.code,
+        source: "CONFIGURATION",
+        message: problem.message,
+        operation: "validateServerConfigAtStartup",
+      });
+    }
+
     const smtp = getSmtpTransportConfig();
     const appointmentEmail = getAppointmentEmailConfig();
     const errorReporting = getErrorReportingConfig();
@@ -88,6 +105,35 @@ export function validateServerConfigAtStartup(): void {
         source: "CONFIGURATION",
         message:
           "APPOINTMENT_RATE_LIMIT_STORE=memory is not production-safe and is rejected.",
+        operation: "validateServerConfigAtStartup",
+      });
+    }
+
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.PATIENT_REGISTRATION_ENABLED === "true"
+    ) {
+      logStructured("ERROR", {
+        code: "IDENTITY_PRODUCTION_GATE",
+        source: "CONFIGURATION",
+        message:
+          "PATIENT_REGISTRATION_ENABLED is set in production. Patient registration is not production-ready until PostgreSQL, OTP, email, privacy/terms, and security gates are approved.",
+        operation: "validateServerConfigAtStartup",
+      });
+    }
+
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.OTP_PROVIDER &&
+      ["test", "mock", "dev"].includes(
+        process.env.OTP_PROVIDER.trim().toLowerCase(),
+      )
+    ) {
+      logStructured("ERROR", {
+        code: "OTP_PRODUCTION_FORBIDDEN",
+        source: "CONFIGURATION",
+        message:
+          "OTP_PROVIDER test/mock/dev is forbidden in production. Identity OTP will fail closed.",
         operation: "validateServerConfigAtStartup",
       });
     }
