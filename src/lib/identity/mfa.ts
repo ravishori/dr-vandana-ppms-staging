@@ -2,7 +2,8 @@ import { and, eq, isNull, lt, or } from "drizzle-orm";
 import * as OTPAuth from "otpauth";
 
 import { appendAuditLog, recordSecurityEvent } from "@/lib/identity/audit";
-import { MFA_REQUIRED_ROLES, SAFE_MESSAGES } from "@/lib/identity/constants";
+import { isMfaRequiredForRole } from "@/config/runtime-environment";
+import { SAFE_MESSAGES } from "@/lib/identity/constants";
 import type { IdentityContext } from "@/lib/identity/context";
 import {
   decryptSecret,
@@ -418,9 +419,7 @@ export async function consumeRecoveryCode(
 }
 
 export function roleRequiresMfa(roleNames: string[]): boolean {
-  return roleNames.some((role) =>
-    MFA_REQUIRED_ROLES.includes(role as (typeof MFA_REQUIRED_ROLES)[number]),
-  );
+  return roleNames.some((role) => isMfaRequiredForRole(role));
 }
 
 export function generateTotpCodeForTests(

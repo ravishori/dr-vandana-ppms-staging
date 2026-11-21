@@ -9,6 +9,14 @@
  *  - Clinical access is not available in this release: setting the flag to `true`
  *    makes application startup fail. The Phase 2 real-data gate removes this lock.
  *
+ * Psychologist MFA mode (component 9):
+ *  - `PSYCHOLOGIST_MFA_MODE` is `required` (default when unset or empty) or `deferred`.
+ *    Any other value (including a different case) is invalid and stops startup.
+ *  - `deferred` is honoured only when ALL hold: APP_ENVIRONMENT is explicitly `local` or
+ *    `staging`, clinical access is off, patient registration is off, and no account-level MFA
+ *    exemption exists (none is supported). Otherwise startup fails and MFA stays required.
+ *  - SUPER_ADMIN always requires MFA. Clinical access always requires MFA.
+ *
  * `NODE_ENV` cannot identify staging (hosting builds use `production`), which is why
  * `APP_ENVIRONMENT` exists. Nothing here reads secrets.
  */
@@ -57,6 +65,75 @@ export function isPatientRegistrationEnabled(env: Env = process.env): boolean {
   return env.PATIENT_REGISTRATION_ENABLED?.trim() === "true";
 }
 
+export const PSYCHOLOGIST_MFA_MODES = ["required", "deferred"] as const;
+export type PsychologistMfaMode = (typeof PSYCHOLOGIST_MFA_MODES)[number];
+
+/**
+ * Account-level MFA exemptions are not supported and must not be added. Kept as a constant
+ * so the deferral condition names it explicitly; a source test asserts no mechanism exists.
+ */
+export const ACCOUNT_LEVEL_MFA_WAIVERS_SUPPORTED = false;
+
+export type PsychologistMfaModeResolution = {
+  /** The configured mode; `required` when unset or empty. */
+  requested: PsychologistMfaMode;
+  /** False when a non-empty value is not exactly `required` or `deferred`. */
+  valid: boolean;
+};
+
+export function resolvePsychologistMfaMode(env: Env = process.env): PsychologistMfaModeResolution {
+  const raw = env.PSYCHOLOGIST_MFA_MODE?.trim();
+  if (!raw) {
+    return { requested: "required", valid: true };
+  }
+  if ((PSYCHOLOGIST_MFA_MODES as readonly string[]).includes(raw)) {
+    return { requested: raw as PsychologistMfaMode, valid: true };
+  }
+  return { requested: "required", valid: false };
+}
+
+/** Reasons a `deferred` request is not permitted in this environment (empty = permitted). */
+export function psychologistMfaDeferralBlockers(env: Env = process.env): string[] {
+  const blockers: string[] = [];
+  if (!isExplicitLocalOrStaging(env)) {
+    blockers.push("APP_ENVIRONMENT must be exactly local or staging");
+  }
+  if (isClinicalAccessEnabled(env)) {
+    blockers.push("CLINICAL_ACCESS_ENABLED must be off");
+  }
+  if (isPatientRegistrationEnabled(env)) {
+    blockers.push("PATIENT_REGISTRATION_ENABLED must be off");
+  }
+  if (ACCOUNT_LEVEL_MFA_WAIVERS_SUPPORTED) {
+    blockers.push("account-level MFA exemptions must not exist");
+  }
+  return blockers;
+}
+
+/** The mode actually applied: `deferred` only for a valid request with no blockers. */
+export function effectivePsychologistMfaMode(env: Env = process.env): PsychologistMfaMode {
+  const resolved = resolvePsychologistMfaMode(env);
+  if (resolved.valid && resolved.requested === "deferred" && psychologistMfaDeferralBlockers(env).length === 0) {
+    return "deferred";
+  }
+  return "required";
+}
+
+/**
+ * Whether a role must complete MFA. SUPER_ADMIN always does; PSYCHOLOGIST does unless the
+ * guarded deferral applies; other roles follow MFA_REQUIRED_ROLES (patients: no).
+ * Clinical access always requires MFA (it also blocks deferral and stops startup).
+ */
+export function isMfaRequiredForRole(role: string, env: Env = process.env): boolean {
+  if (role === "SUPER_ADMIN") {
+    return true;
+  }
+  if (role === "PSYCHOLOGIST") {
+    return effectivePsychologistMfaMode(env) !== "deferred";
+  }
+  return false;
+}
+
 export type RuntimeEnvironmentProblem = {
   severity: "ERROR" | "WARNING";
   code: string;
@@ -103,6 +180,23 @@ export function runtimeEnvironmentProblems(env: Env = process.env): RuntimeEnvir
       message:
         "CLINICAL_ACCESS_ENABLED=true is refused: clinical access is not available until the Phase 2 real-data gate is passed and approved.",
     });
+  }
+  const mfa = resolvePsychologistMfaMode(env);
+  if (!mfa.valid) {
+    problems.push({
+      severity: "ERROR",
+      code: "PSYCHOLOGIST_MFA_MODE_INVALID",
+      message: "PSYCHOLOGIST_MFA_MODE must be exactly required or deferred (or unset for required).",
+    });
+  } else if (mfa.requested === "deferred") {
+    const blockers = psychologistMfaDeferralBlockers(env);
+    if (blockers.length > 0) {
+      problems.push({
+        severity: "ERROR",
+        code: "PSYCHOLOGIST_MFA_DEFERRAL_FORBIDDEN",
+        message: `PSYCHOLOGIST_MFA_MODE=deferred is refused: ${blockers.join("; ")}.`,
+      });
+    }
   }
   return problems;
 }

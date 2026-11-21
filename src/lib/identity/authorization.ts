@@ -1,6 +1,9 @@
 import {
+  effectivePsychologistMfaMode,
+  isMfaRequiredForRole,
+} from "@/config/runtime-environment";
+import {
   CLINICAL_PERMISSIONS,
-  MFA_REQUIRED_ROLES,
   type PermissionName,
   type RoleName,
 } from "@/lib/identity/constants";
@@ -56,7 +59,7 @@ export class AuthorizationService {
   }
 
   requiresMfa(principal: AuthorizationPrincipal): boolean {
-    return principal.roles.some((role) => MFA_REQUIRED_ROLES.includes(role));
+    return principal.roles.some((role) => isMfaRequiredForRole(role));
   }
 
   canAccess(
@@ -76,6 +79,15 @@ export class AuthorizationService {
       return { allowed: false, reason: "unauthenticated" };
     }
     if (this.requiresMfa(principal) && !principal.mfaCompleted) {
+      return { allowed: false, reason: "mfa_required" };
+    }
+    // Clinical permissions always need real MFA: a deferred-MFA session never grants them.
+    if (
+      input.permission &&
+      (CLINICAL_PERMISSIONS as readonly string[]).includes(input.permission) &&
+      principal.roles.some((role) => role === "PSYCHOLOGIST" || role === "SUPER_ADMIN") &&
+      effectivePsychologistMfaMode() === "deferred"
+    ) {
       return { allowed: false, reason: "mfa_required" };
     }
     if (input.roles && !input.roles.some((role) => this.hasRole(principal, role))) {

@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 
 import { appendAuditLog, recordSecurityEvent } from "@/lib/identity/audit";
 import { authorizationService } from "@/lib/identity/authorization";
-import { MFA_REQUIRED_ROLES, SAFE_MESSAGES, type RoleName } from "@/lib/identity/constants";
+import { isMfaRequiredForRole } from "@/config/runtime-environment";
+import { SAFE_MESSAGES, type RoleName } from "@/lib/identity/constants";
 import type { IdentityContext } from "@/lib/identity/context";
 import { hashWithSecret } from "@/lib/identity/crypto";
 import { isValidEmail, normalizeEmail, normalizeMobile } from "@/lib/identity/normalize";
@@ -185,7 +186,7 @@ export async function loginWithPassword(
     };
   }
 
-  const mfaRequired = roleList.some((role) => MFA_REQUIRED_ROLES.includes(role));
+  const mfaRequired = roleList.some((role) => isMfaRequiredForRole(role));
   const [mfa] = await ctx.db
     .select()
     .from(mfaCredentials)
