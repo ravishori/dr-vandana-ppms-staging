@@ -73,12 +73,15 @@ describe("preserved authentication protections", () => {
     assert.deepEqual(importers, []);
   });
 
-  it("serves no psychologist or super-admin pages yet (patient pages arrive in component 5)", () => {
-    const privateFiles = walk(join(ROOT, "src", "app")).filter((f) =>
-      /[\\/](psychologist|super-admin)[\\/]/.test(f),
+  it("serves no super-admin pages, and psychologist pages only for appointments (component 6)", () => {
+    const servable = walk(join(ROOT, "src", "app"))
+      .map((f) => f.slice(ROOT.length).split("\\").join("/"))
+      .filter((f) => /^\/src\/app\/(psychologist|super-admin)\//.test(f))
+      .filter((f) => /\/(page|route)\.(ts|tsx)$/.test(f));
+    assert.ok(servable.length >= 1, "guards against a vacuous check");
+    assert.deepEqual(
+      servable.filter((f) => !f.startsWith("/src/app/psychologist/practice/appointments/")),
+      [],
     );
-    const servable = privateFiles.filter((f) => /[\\/](page|route)\.(ts|tsx)$/.test(f));
-    assert.ok(privateFiles.length >= 1, "the neutral psychologist layout must be found (guards against a vacuous check)");
-    assert.deepEqual(servable, []);
   });
 });
