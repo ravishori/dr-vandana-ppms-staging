@@ -4,10 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/run-production-build.mjs",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/lib/ai/**/*.test.ts src/lib/ai/knowledge/**/*.test.ts src/data/ai/knowledge/**/*.test.ts src/lib/appointment-form.test.ts",
+    "test": "node scripts/run-unit-tests.mjs",
     "curriculum:qa": "tsx scripts/run-curriculum-qa.ts",
     "knowledge:coverage-report": "tsx scripts/generate-knowledge-coverage-report.ts",
     "typecheck": "tsc --noEmit"
@@ -15,18 +15,23 @@
   "dependencies": {
     "@upstash/ratelimit": "^2.0.8",
     "@upstash/redis": "^1.38.2",
+    "drizzle-orm": "^0.45.2",
     "next": "16.3.0",
     "nodemailer": "^9.0.5",
+    "otpauth": "^9.5.1",
+    "postgres": "^3.4.9",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.5",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
     "tailwindcss": "^4",
