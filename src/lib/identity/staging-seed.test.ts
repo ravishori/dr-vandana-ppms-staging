@@ -168,7 +168,7 @@ describe("staging seed is idempotent and never resets credentials", () => {
     assert.ok(!/passwordHash|hashPassword/.test(script), "the script never touches hashes");
     for (const text of [lib, script]) {
       for (const var_ of ["STAGING_SEED_PSYCHOLOGIST_PASSWORD", "STAGING_SEED_PATIENT001_PASSWORD", "STAGING_SEED_PATIENT002_PASSWORD"]) {
-        assert.ok(!new RegExp(`${var_}\s*=\s*["'\`]`).test(text));
+        assert.ok(!new RegExp(var_ + "\\s*=\\s*[\"'`]").test(text), var_);
       }
     }
   });
