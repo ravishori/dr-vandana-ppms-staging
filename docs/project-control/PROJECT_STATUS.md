@@ -6,15 +6,16 @@ Read `README.md` first. This page is a dashboard; evidence lives in the other do
 - Project: Dr. Vandana Rajiv Chaudhary website (public, live) and the Psychology Practice Management System (PPMS, in development).
 - Package version: `0.1.0` (`package.json`, no release tagging).
 - Recorded branch: `integration/ppms-phase1`
-- Recorded commit: `62169a2` (the code state audited; the documentation commit follows it). Always compare with `git log -1`.
+- Recorded commit: `f33a044` (the code state all quality gates ran on; the documentation commit that records them follows it). Always compare with `git log -1`.
 - Repositories: private `ravishori/dr-vandana-ppms-staging` (remote `staging`, PPMS only); public `ravishori/dr-vandana-website` (`origin`, no PPMS).
-- Last comprehensive audit: 2026-11-29 (see `LAST_AUDIT.md`)
+- Last comprehensive audit: 2026-11-29 (see `LAST_AUDIT.md`; governance verification sprint at `f33a044` the same day)
 
 ## Overall health
 **PPMS authentication and appointments: working and verified on a local machine only.** Not staged, not deployed, not production ready. The public website is live and was not changed.
 Working tree note: `docs:audit` reports uncommitted entries when documents are being edited; commit before relying on this page.
 
 ## Completion metrics (from `npm run docs:report`, 29 features, equal weight)
+Two separate scopes. Production-live website (WEB-001, WEB-002, APPT-001; 3 features, already deployed, lightly audited): fully implemented 0/3 because their security layer is NOT_AUDITED, verified locally 1/3, deployed 3/3. PPMS, undeployed (26 features): fully implemented 24/26 = 92%, verified locally 24/26 = 92%, verified on staging 0/26, production-ready 0/26, deployed 0/26. The layer table below mixes both scopes; read these two lines first.
 Method: each feature row in `PROJECT_FEATURE_REGISTER.md` has a status per layer. *Implemented* = that layer is `IMPLEMENTED` or higher. *Verified local/staging* = the feature's TEST status is `TESTED_LOCAL`/`TESTED_STAGING` or higher.
 `N/A` layers are excluded; `NOT_AUDITED` counts as not done. No weighting, no estimates; these four measures are separate: development completion, testing completion, security verification and production readiness.
 
@@ -38,7 +39,7 @@ The "Production ready+" column of the report also counts the three already-live 
 - Backend: identity, sessions, OTP recovery, appointments, notifications implemented as Server Actions and libraries (`API_STATUS.md`).
 - Database: 7 migration files, 27 tables, all executed only on PGlite and disposable local PostgreSQL 18.6; **none executed on Neon/staging/production** (`DATABASE_STATUS.md`).
 - Authentication: complete locally for both roles; MFA dormant by design (DEC-004).
-- Security and QA: `SECURITY_STATUS.md`, `TESTING_QA_STATUS.md`. Latest full run: 694 passed / 3 failed (external-network tests) at `62169a2`; the previous full run at `cca232b` passed 697/697.
+- Security and QA: `SECURITY_STATUS.md`, `TESTING_QA_STATUS.md`. Latest full run: `f33a044`, 707 passed / 0 failed / 0 skipped; tsc clean, lint 0 errors (2 warnings), build OK, `test:network` 11/11, docs validation OK. Earlier runs at other commits are listed separately and are not combined with it.
 - Deployment: local stack only; hosted staging blocked by the zero-cost decision (`DEPLOYMENT_STATUS.md`).
 
 ## Current milestone
@@ -48,10 +49,10 @@ M13 – project-control documentation system (this folder). Authentication miles
 1. No approved, commercially suitable hosting (Vercel Hobby is non-commercial; no paid plan approved – DEC-003).
 2. HTTPS `Secure` cookies, real Gmail delivery, live Upstash fail-closed behaviour and Neon/PostgreSQL 16 are unverified.
 3. Real psychologist provisioning, real patient data and clinical features are not approved (DEC-007).
-4. Three tests need external internet access and fail offline; CI results were not re-read.
+4. CI results were not re-read; the live source-link check (`npm run test:network`) needs internet and is now its own CI step.
 
 ## Immediate next actions
-1. Commit and push these documents to the private mirror (`staging` remote only).
+1. Push the sprint commits to the private mirror (`staging` remote only).
 2. Start M14 with a Level 1 audit of availability code and tables.
 3. Decide hosting before any hosted verification.
 

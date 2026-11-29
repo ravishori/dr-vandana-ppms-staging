@@ -1,5 +1,18 @@
 # Last comprehensive audit
 
+> **Governance Verification Sprint, 2026-11-29 (Level 2), commit `f33a044`** - re-verified isolation (code, tests, live HTML/RSC), consumed-code reuse (live), the external-network test failures (root cause found and fixed), the feature-register scope split, and all quality gates (707/707 tests). The rest of this page is the earlier Level 3 audit at `62169a2`.
+
+### Sprint findings
+| # | Finding | Severity | Status |
+|---|---|---|---|
+| S1 | Three tests failed because Node 24's 250 ms connection-attempt timeout aborts slow IPv4-only hosts (nimh.nih.gov) while curl succeeds; the unit suite depended on the internet | Medium (false failures) | Fixed: injected fetch plus `npm run test:network` (CI step added) |
+| S2 | Register did not separate live website features from undeployed PPMS features | Low (documentation) | Fixed: Scope column and per-scope metrics |
+| S3 | Isolation was proven by test for only 3 operations | Low | Fixed: 15-operation test and live HTML/RSC probe; no leak found |
+| S4 | Consumed-code reuse not verified live | Low | Verified live |
+| S5 | A direct HTTP call of a mutating Server Action by the wrong user is untested | Low | Open (function level covered) |
+| S6 | Per-IP rate limit blocks all accounts from one IP; CSP moderate; CSRF is framework default | Low to Medium (design trade-offs) | Open, unchanged |
+| S7 | No security defect found in the isolation or recovery paths | - | - |
+
 - **Audit date:** 2026-11-29 (Level 3 for the PPMS authentication and appointment areas; Level 1 only for the public website)
 - **Branch / commit audited:** `integration/ppms-phase1` at `62169a2` (documentation added afterwards)
 - **Method:** repository inspection (`npm run docs:audit`), migration SQL parsing, git history, Vercel dashboard and GitHub deployment records (read-only), full test runs, a manual live local run. No code was changed by the audit itself except the documented additions.

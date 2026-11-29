@@ -3,6 +3,7 @@
 Chronological, newest first. Dates are commit dates (IST). Hashes are on `integration/ppms-phase1`.
 
 ## 2026-11-29
+- Governance verification sprint (commit `f33a044` plus documentation): source-URL tests made deterministic (`src/data/ai/knowledge/source-urls.ts`, injected fetch) with a separate live check `npm run test:network` (`scripts/check-source-urls.ts`, CI step); new `patient-isolation.test.ts` (15 operations); register Scope column and per-scope metrics; live OTP consumed-code reuse and HTML/RSC isolation verification; full gates 707/707.
 - Docs: project-control documentation system and governance scripts (`docs:audit`, `docs:validate`, `docs:report`). *(this change)*
 - Security/test: `dev-tooling-guard.test.ts` proves the local mail sink and in-memory limiter cannot be used in staging/production; sink message buffer bounded; hosted-staging plan rewritten for zero paid services.
 - `62169a2` Docs: zero-cost development architecture and local development SMTP sink (`scripts/dev-smtp-sink.mjs`).
