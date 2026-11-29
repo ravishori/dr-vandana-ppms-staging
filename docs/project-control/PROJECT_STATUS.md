@@ -43,7 +43,7 @@ The "Production ready+" column of the report also counts the three already-live 
 - Deployment: local stack only; hosted staging blocked by the zero-cost decision (`DEPLOYMENT_STATUS.md`).
 
 ## Current milestone
-M13 – project-control documentation system (this folder). Authentication milestone is closed for local development. Next proposed: M14 availability management (`DEVELOPMENT_ROADMAP.md`).
+M14 – availability management, **plan stage**: `M14_AVAILABILITY_PLAN.md` awaits owner review; no schema or code change yet. M13 (documentation system) and the authentication milestone are complete for local development.
 
 ## Critical blockers
 1. No approved, commercially suitable hosting (Vercel Hobby is non-commercial; no paid plan approved – DEC-003).
@@ -53,7 +53,7 @@ M13 – project-control documentation system (this folder). Authentication miles
 
 ## Immediate next actions
 1. Push the sprint commits to the private mirror (`staging` remote only).
-2. Start M14 with a Level 1 audit of availability code and tables.
+2. Owner reviews `M14_AVAILABILITY_PLAN.md` (six decisions in section 7); implementation starts at stage S1 only after that.
 3. Decide hosting before any hosted verification.
 
 ## Recent decisions
