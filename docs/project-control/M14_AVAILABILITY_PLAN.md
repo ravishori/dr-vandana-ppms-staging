@@ -1,6 +1,6 @@
 # M14 – Availability management: technical implementation plan
 
-Status: **PROPOSED – awaiting owner review.** No schema, code or migration change has been made for M14. Baseline: branch `integration/ppms-phase1`, commit `f71eefd`, clean tree.
+Status: **APPROVED by the owner (six decisions in section 7 approved as proposed, plus mandatory safeguards A-C in section 3.8).** Implementation proceeds one stage at a time; S1 is first. Baseline: branch `integration/ppms-phase1`, commit `f71eefd`, clean tree.
 Constraints: zero cost, local development and synthetic data only, no production changes, existing architecture and decisions kept (DEC-001..011), no security control or test weakened.
 
 ## 1. What already exists (audited in source, not assumed)
@@ -61,10 +61,15 @@ Unchanged guarantees: advisory lock, overlap check, exclusion constraint, idempo
 ### 3.7 Authorization and validation matrix
 Psychologist: full access to own configuration. Patient, anonymous, other roles: refused at the service layer (not only by UI or middleware). Another psychologist's data cannot be addressed because no id is accepted from the client (scoped by session). Inputs: zod schemas, fixed enumerations, size limits.
 
+### 3.8 Mandatory safeguards (owner-added, binding on S2-S6)
+**A. Conflict revalidation.** The impact preview is informational only. A save that affects existing active appointments (`PENDING`, `CONFIRMED`, `RESCHEDULE_REQUESTED`) runs in one database transaction that (1) acquires `lockPsychologistCalendar`, (2) recomputes the conflict set against the new configuration, (3) compares it with the conflict set the user acknowledged (the request carries an acknowledgement token = hash of the sorted conflicting appointment ids plus the configuration `updated_at`), and (4) if the set differs in any way, aborts without writing and returns the fresh set so the user must acknowledge again. The earlier preview is never trusted.
+**B. Transactional auditing.** The configuration write and its `audit_logs` row are inserted in the same transaction; if the audit insert fails, the transaction rolls back and nothing changes. Tested by forcing the audit insert to fail and asserting the configuration is unchanged. Audit metadata contains no patient data.
+**C. Appointment-type integrity.** Changing duration or buffers (or deactivating a type) is checked against existing active appointments of that type: stored appointments keep their own `starts_at/ends_at/occupied_*` values and are never rewritten or invalidated; the change applies only to future bookings. If the new values would make an existing appointment inconsistent with the type (for example a shorter duration than its booked length, or overlapping occupied ranges with a neighbour once re-derived for a reschedule), the response lists them and requires acknowledgement, revalidated inside the locked transaction exactly as in A. Rescheduling an existing appointment re-derives its range from the type at that time and is checked by the existing overlap guard.
+
 ## 4. Stages (each ends with targeted tests, documentation update and a local commit; push only to `staging`)
 | Stage | Work | Exit evidence |
 |---|---|---|
-| S1 | Migration `0008` + down + `migrate-local` + schema verification (incl. exclusion-constraint assertion) | PGlite and disposable PostgreSQL migrate; down tested; `DATABASE_STATUS.md` updated |
+| S1 | Migration `0008` + down + `migrate-local` + schema verification (new constraints and index required, constraints must be validated, not `NOT VALID`) | PGlite and disposable PostgreSQL migrate; down tested; verification fails when a constraint or the index is missing; `DATABASE_STATUS.md` updated |
 | S2 | `availability-admin.ts`, validation, audit actions, impact preview | unit tests incl. authorization matrix and boundary cases |
 | S3 | Psychologist UI and Server Actions, nav link | tests plus live local browser check |
 | S4 | Patient UX additions | tests plus live local booking check |

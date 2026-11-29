@@ -6,7 +6,7 @@ Read `README.md` first. This page is a dashboard; evidence lives in the other do
 - Project: Dr. Vandana Rajiv Chaudhary website (public, live) and the Psychology Practice Management System (PPMS, in development).
 - Package version: `0.1.0` (`package.json`, no release tagging).
 - Recorded branch: `integration/ppms-phase1`
-- Recorded commit: `f33a044` (the code state all quality gates ran on; the documentation commit that records them follows it). Always compare with `git log -1`.
+- Recorded commit: `4ef93b9` (documentation-only change after `f33a044`, the code state the last full quality gates ran on). Branch tip and the private `staging` remote tip were both `4ef93b9` on 2026-11-30 before M14 stage S1. Always compare with `git log -1` and `git ls-remote --heads staging`.
 - Repositories: private `ravishori/dr-vandana-ppms-staging` (remote `staging`, PPMS only); public `ravishori/dr-vandana-website` (`origin`, no PPMS).
 - Last comprehensive audit: 2026-11-29 (see `LAST_AUDIT.md`; governance verification sprint at `f33a044` the same day)
 
@@ -43,7 +43,7 @@ The "Production ready+" column of the report also counts the three already-live 
 - Deployment: local stack only; hosted staging blocked by the zero-cost decision (`DEPLOYMENT_STATUS.md`).
 
 ## Current milestone
-M14 – availability management, **plan stage**: `M14_AVAILABILITY_PLAN.md` awaits owner review; no schema or code change yet. M13 (documentation system) and the authentication milestone are complete for local development.
+M14 – availability management: plan approved 2026-11-30; **stage S1 (migration 0008 and schema verification) in progress**. M13 (documentation system) and the authentication milestone are complete for local development.
 
 ## Critical blockers
 1. No approved, commercially suitable hosting (Vercel Hobby is non-commercial; no paid plan approved – DEC-003).
@@ -53,7 +53,7 @@ M14 – availability management, **plan stage**: `M14_AVAILABILITY_PLAN.md` awai
 
 ## Immediate next actions
 1. Push the sprint commits to the private mirror (`staging` remote only).
-2. Owner reviews `M14_AVAILABILITY_PLAN.md` (six decisions in section 7); implementation starts at stage S1 only after that.
+2. M14 plan approved (decisions plus safeguards A-C); stage S1 (migration 0008 and schema verification) is the active work.
 3. Decide hosting before any hosted verification.
 
 ## Recent decisions
