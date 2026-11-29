@@ -334,7 +334,9 @@ describe("M14 S2 availability-admin service", () => {
       const p = w.psychologistPrincipal;
       succeeded(await saveWeeklyHours(w.ctx, { principal: p, hours: hours({ closesLocal: "12:00", breaks: [] }) }));
       const config = await configOf(w);
-      assert.deepEqual(config.weeklyHours[0], { dayOfWeek: 1, active: true, opensLocal: "10:00", closesLocal: "12:00", breaks: [] });
+      const { revision, ...monday } = config.weeklyHours[0];
+      assert.deepEqual(monday, { dayOfWeek: 1, active: true, opensLocal: "10:00", closesLocal: "12:00", breaks: [] });
+      assert.notEqual(revision, "none");
       const slots = await availabilityService.getAvailableSlots(w.ctx, { appointmentTypePublicId: w.appointmentTypePublicId, dateLocal: MON });
       assert.equal(slots.ok, true);
       if (slots.ok) {

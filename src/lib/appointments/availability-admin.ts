@@ -13,7 +13,7 @@ import {
   type AvailabilityExceptionInput,
   type PracticeHourInput,
 } from "@/lib/appointments/availability";
-import { BLOCKING_STATUSES, PRACTICE_TIMEZONE } from "@/lib/appointments/constants";
+import { APPOINTMENT_RATE_LIMITS, APPOINTMENT_SAFE_MESSAGES, BLOCKING_STATUSES, PRACTICE_TIMEZONE } from "@/lib/appointments/constants";
 import type { AppointmentQueryDb } from "@/lib/appointments/db-types";
 import { authorizePracticePsychologist } from "@/lib/appointments/lifecycle";
 import { lockPsychologistCalendar } from "@/lib/appointments/lock";
@@ -58,7 +58,9 @@ export const ADMIN_SAFE_MESSAGES = {
   forbidden: "You do not have access to that.",
   invalid: "Some values are not valid. Please check them and try again.",
   notFound: "That item could not be found.",
-  duplicate: "That date is already closed.",
+  duplicate: "That entry already exists.",
+  stale: "This was changed elsewhere. Please reload the page and try again.",
+  rateLimited: APPOINTMENT_SAFE_MESSAGES.rateLimited,
   limit: "There are too many entries. Please remove some before adding more.",
   outOfRange: "That date or time is outside the allowed range.",
   conflicts:
@@ -73,6 +75,8 @@ export type AdminFailureCode =
   | "VALIDATION"
   | "NOT_FOUND"
   | "DUPLICATE"
+  | "STALE"
+  | "RATE_LIMITED"
   | "LIMIT_EXCEEDED"
   | "OUT_OF_RANGE"
   | "CONFLICT_ACK_REQUIRED"
@@ -82,7 +86,8 @@ export type ConflictKind =
   | "OUTSIDE_WORKING_WINDOWS"
   | "STORED_LENGTH_DIFFERS"
   | "STORED_BUFFER_DIFFERS"
-  | "TYPE_DEACTIVATED";
+  | "TYPE_DEACTIVATED"
+  | "PROPOSED_TIME_OUTSIDE_WORKING_WINDOWS";
 
 /** Operational data only: no patient identity, email or notes. */
 export type ConflictView = {
@@ -131,6 +136,7 @@ type HourRow = {
   closesLocal: string;
   active: boolean;
   breaks: { startsLocal: string; endsLocal: string }[];
+  updatedAt: Date | null;
 };
 type ExceptionRow = {
   id: string;
@@ -147,6 +153,7 @@ type SettingsRow = {
   minimumNoticeMinutes: number | null;
   maximumAdvanceDays: number | null;
   cancellationMinimumNoticeMinutes: number | null;
+  updatedAt: Date | null;
 } | null;
 type TypeRow = {
   id: string;
@@ -157,6 +164,7 @@ type TypeRow = {
   bufferBeforeMinutes: number;
   bufferAfterMinutes: number;
   active: boolean;
+  updatedAt: Date | null;
 };
 type Config = { hours: HourRow[]; exceptions: ExceptionRow[]; settings: SettingsRow; types: TypeRow[] };
 type ActiveAppointment = {
@@ -168,14 +176,16 @@ type ActiveAppointment = {
   occupiedEndsAt: Date;
   version: number;
   appointmentTypeId: string;
+  proposedStartsAt: Date | null;
+  proposedEndsAt: Date | null;
 };
 
 export type AvailabilityConfigView = {
   today: string;
-  weeklyHours: { dayOfWeek: number; active: boolean; opensLocal: string; closesLocal: string; breaks: { startsLocal: string; endsLocal: string }[] }[];
+  weeklyHours: { dayOfWeek: number; active: boolean; opensLocal: string; closesLocal: string; breaks: { startsLocal: string; endsLocal: string }[]; revision: string }[];
   exceptions: { id: string; kind: string; localDate: string | null; startsAt: string | null; endsAt: string | null; opensLocal: string | null; closesLocal: string | null; note: string | null }[];
-  bookingRules: NonNullable<SettingsRow> | null;
-  appointmentTypes: Omit<TypeRow, "id">[];
+  bookingRules: { slotGranularityMinutes: number | null; minimumNoticeMinutes: number | null; maximumAdvanceDays: number | null; cancellationMinimumNoticeMinutes: number | null; revision: string };
+  appointmentTypes: { publicId: string; name: string; description: string; durationMinutes: number; bufferBeforeMinutes: number; bufferAfterMinutes: number; active: boolean; revision: string }[];
 };
 
 class AdminError extends Error {
@@ -221,6 +231,7 @@ async function loadConfig(db: AppointmentQueryDb, userId: string): Promise<Confi
         opensLocal: hm(row.opensLocal),
         closesLocal: hm(row.closesLocal),
         active: row.active,
+        updatedAt: row.updatedAt,
         breaks: breakRows
           .filter((b) => b.practiceHourId === row.id)
           .map((b) => ({ startsLocal: hm(b.startsLocal), endsLocal: hm(b.endsLocal) }))
@@ -243,6 +254,7 @@ async function loadConfig(db: AppointmentQueryDb, userId: string): Promise<Confi
           minimumNoticeMinutes: settings.minimumNoticeMinutes,
           maximumAdvanceDays: settings.maximumAdvanceDays,
           cancellationMinimumNoticeMinutes: settings.cancellationMinimumNoticeMinutes,
+          updatedAt: settings.updatedAt,
         }
       : null,
     types: typeRows.map((row) => ({
@@ -254,6 +266,7 @@ async function loadConfig(db: AppointmentQueryDb, userId: string): Promise<Confi
       bufferBeforeMinutes: row.bufferBeforeMinutes,
       bufferAfterMinutes: row.bufferAfterMinutes,
       active: row.active,
+      updatedAt: row.updatedAt,
     })),
   };
 }
@@ -269,6 +282,8 @@ async function loadActiveAppointments(db: AppointmentQueryDb, userId: string, no
       occupiedEndsAt: appointments.occupiedEndsAt,
       version: appointments.version,
       appointmentTypeId: appointments.appointmentTypeId,
+      proposedStartsAt: appointments.proposedStartsAt,
+      proposedEndsAt: appointments.proposedEndsAt,
     })
     .from(appointments)
     .where(
@@ -279,6 +294,19 @@ async function loadActiveAppointments(db: AppointmentQueryDb, userId: string, no
       ),
     )
     .orderBy(asc(appointments.startsAt), asc(appointments.publicId));
+}
+
+// ---------------------------------------------------------------- optimistic concurrency (revisions)
+
+/** A revision is the row's `updated_at` instant, or "none" when the row does not exist yet. */
+export function revisionOf(updatedAt: Date | null | undefined): string {
+  return updatedAt ? updatedAt.toISOString() : "none";
+}
+
+function assertRevision(expected: string | undefined, actual: string): void {
+  if (expected !== undefined && expected !== actual) {
+    throw new AdminError("STALE", { message: ADMIN_SAFE_MESSAGES.stale });
+  }
 }
 
 // ---------------------------------------------------------------- conflict computation (pure)
@@ -335,6 +363,18 @@ function conflictsFor(current: Config, next: Config, change: AvailabilityChange,
         conflicts.push(view(appointment, "OUTSIDE_WORKING_WINDOWS"));
       }
     }
+    // A pending reschedule proposal is validated against the CURRENT configuration when it is accepted, so a proposal that
+    // falls outside the new windows would later fail at acceptance. Warn about it now (the proposal itself is never changed).
+    const proposals = list
+      .filter((row) => row.proposedStartsAt && row.proposedEndsAt)
+      .map((row) => ({ ...row, startsAt: row.proposedStartsAt as Date, endsAt: row.proposedEndsAt as Date }));
+    const proposalBefore = outsideWindowIds(current, proposals);
+    const proposalAfter = outsideWindowIds(next, proposals);
+    for (const proposal of proposals) {
+      if (proposalAfter.has(proposal.publicId) && !proposalBefore.has(proposal.publicId)) {
+        conflicts.push(view(proposal, "PROPOSED_TIME_OUTSIDE_WORKING_WINDOWS"));
+      }
+    }
   }
   if (change.type === "APPOINTMENT_TYPE_SAVE" || change.type === "APPOINTMENT_TYPE_ACTIVE") {
     const before = current.types.find((row) => row.publicId === ("publicId" in change ? change.publicId : undefined));
@@ -389,8 +429,9 @@ function planChange(userId: string, config: Config, change: AvailabilityChange, 
     case "WEEKLY_HOURS": {
       const breaks = [...change.breaks].sort((a, b) => a.startsLocal.localeCompare(b.startsLocal));
       const existing = config.hours.find((row) => row.dayOfWeek === change.dayOfWeek);
+      assertRevision(change.expectedRevision, revisionOf(existing?.updatedAt));
       const id = existing?.id ?? generateUuid();
-      const row: HourRow = { id, dayOfWeek: change.dayOfWeek, opensLocal: change.opensLocal, closesLocal: change.closesLocal, active: change.active, breaks };
+      const row: HourRow = { id, dayOfWeek: change.dayOfWeek, opensLocal: change.opensLocal, closesLocal: change.closesLocal, active: change.active, breaks, updatedAt: now };
       return {
         next: { ...config, hours: [...config.hours.filter((h) => h.dayOfWeek !== change.dayOfWeek), row].sort((a, b) => a.dayOfWeek - b.dayOfWeek) },
         audit: { action: "AVAILABILITY_HOURS_UPDATED", metadata: { dayOfWeek: change.dayOfWeek, active: change.active, breakCount: breaks.length } },
@@ -435,6 +476,22 @@ function planChange(userId: string, config: Config, change: AvailabilityChange, 
         if (end <= now || start > limit) {
           throw new AdminError("OUT_OF_RANGE", { message: ADMIN_SAFE_MESSAGES.outOfRange });
         }
+      }
+      const sameInstant = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
+      const candidateStart = change.kind === "UNAVAILABLE_PERIOD" ? new Date(change.startsAt as string) : null;
+      const candidateEnd = change.kind === "UNAVAILABLE_PERIOD" ? new Date(change.endsAt as string) : null;
+      if (
+        config.exceptions.some(
+          (e) =>
+            e.kind === change.kind &&
+            e.localDate === (change.kind === "UNAVAILABLE_PERIOD" ? null : (change.localDate as string)) &&
+            e.opensLocal === (change.kind === "CUSTOM_AVAILABILITY" ? (change.opensLocal as string) : null) &&
+            e.closesLocal === (change.kind === "CUSTOM_AVAILABILITY" ? (change.closesLocal as string) : null) &&
+            sameInstant(e.startsAt, candidateStart) &&
+            sameInstant(e.endsAt, candidateEnd),
+        )
+      ) {
+        throw new AdminError("DUPLICATE", { message: ADMIN_SAFE_MESSAGES.duplicate });
       }
       const todayKey = formatLocalDate(now, PRACTICE_TIMEZONE);
       const futureCount = config.exceptions.filter((e) => (e.localDate ? e.localDate >= todayKey : (e.endsAt ?? now) > now)).length;
@@ -484,20 +541,22 @@ function planChange(userId: string, config: Config, change: AvailabilityChange, 
       };
     }
     case "BOOKING_RULES": {
+      assertRevision(change.expectedRevision, revisionOf(config.settings?.updatedAt));
       const next: NonNullable<SettingsRow> = {
         slotGranularityMinutes: change.slotGranularityMinutes,
         minimumNoticeMinutes: change.minimumNoticeMinutes,
         maximumAdvanceDays: change.maximumAdvanceDays,
         cancellationMinimumNoticeMinutes: change.cancellationMinimumNoticeMinutes,
+        updatedAt: now,
       };
       return {
         next: { ...config, settings: next },
-        audit: { action: "AVAILABILITY_RULES_UPDATED", metadata: { ...next } },
+        audit: { action: "AVAILABILITY_RULES_UPDATED", metadata: { slotGranularityMinutes: next.slotGranularityMinutes, minimumNoticeMinutes: next.minimumNoticeMinutes, maximumAdvanceDays: next.maximumAdvanceDays, cancellationMinimumNoticeMinutes: next.cancellationMinimumNoticeMinutes } },
         persist: async (db) => {
           if (config.settings) {
-            await db.update(practiceAppointmentSettings).set({ ...next, updatedAt: now }).where(eq(practiceAppointmentSettings.psychologistUserId, userId));
+            await db.update(practiceAppointmentSettings).set({ slotGranularityMinutes: next.slotGranularityMinutes, minimumNoticeMinutes: next.minimumNoticeMinutes, maximumAdvanceDays: next.maximumAdvanceDays, cancellationMinimumNoticeMinutes: next.cancellationMinimumNoticeMinutes, updatedAt: now }).where(eq(practiceAppointmentSettings.psychologistUserId, userId));
           } else {
-            await db.insert(practiceAppointmentSettings).values({ psychologistUserId: userId, timezone: PRACTICE_TIMEZONE, ...next, createdAt: now, updatedAt: now });
+            await db.insert(practiceAppointmentSettings).values({ psychologistUserId: userId, timezone: PRACTICE_TIMEZONE, slotGranularityMinutes: next.slotGranularityMinutes, minimumNoticeMinutes: next.minimumNoticeMinutes, maximumAdvanceDays: next.maximumAdvanceDays, cancellationMinimumNoticeMinutes: next.cancellationMinimumNoticeMinutes, createdAt: now, updatedAt: now });
           }
         },
       };
@@ -505,6 +564,10 @@ function planChange(userId: string, config: Config, change: AvailabilityChange, 
     case "APPOINTMENT_TYPE_SAVE": {
       const existing = change.publicId ? config.types.find((row) => row.publicId === change.publicId) : undefined;
       if (change.publicId && !existing) throw new AdminError("NOT_FOUND", { message: ADMIN_SAFE_MESSAGES.notFound });
+      if (existing) assertRevision(change.expectedRevision, revisionOf(existing.updatedAt));
+      if (config.types.some((row) => row.id !== existing?.id && row.name.trim().toLowerCase() === change.name.trim().toLowerCase())) {
+        throw new AdminError("DUPLICATE", { message: ADMIN_SAFE_MESSAGES.duplicate });
+      }
       const publicId = existing?.publicId ?? generatePublicId("ATY");
       const row: TypeRow = {
         id: existing?.id ?? generateUuid(),
@@ -515,6 +578,7 @@ function planChange(userId: string, config: Config, change: AvailabilityChange, 
         bufferBeforeMinutes: change.bufferBeforeMinutes,
         bufferAfterMinutes: change.bufferAfterMinutes,
         active: change.active ?? existing?.active ?? true,
+        updatedAt: now,
       };
       return {
         next: { ...config, types: [...config.types.filter((t) => t.publicId !== publicId), row] },
@@ -547,8 +611,9 @@ function planChange(userId: string, config: Config, change: AvailabilityChange, 
     case "APPOINTMENT_TYPE_ACTIVE": {
       const existing = config.types.find((row) => row.publicId === change.publicId);
       if (!existing) throw new AdminError("NOT_FOUND", { message: ADMIN_SAFE_MESSAGES.notFound });
+      assertRevision(change.expectedRevision, revisionOf(existing.updatedAt));
       return {
-        next: { ...config, types: config.types.map((row) => (row.publicId === change.publicId ? { ...row, active: change.active } : row)) },
+        next: { ...config, types: config.types.map((row) => (row.publicId === change.publicId ? { ...row, active: change.active, updatedAt: now } : row)) },
         audit: { action: "APPOINTMENT_TYPE_ACTIVE_CHANGED", metadata: { active: change.active } },
         persist: async (db) => {
           await db
@@ -590,14 +655,30 @@ async function authorize(ctx: IdentityContext, principal: AuthorizationPrincipal
   return { ok: true as const, userId: authorized.principal.userId };
 }
 
+async function withinLimit(
+  ctx: IdentityContext,
+  userId: string,
+  ipAddress: string | null | undefined,
+  kind: "write" | "preview",
+): Promise<boolean> {
+  const limit = kind === "write" ? APPOINTMENT_RATE_LIMITS.availabilityWrite : APPOINTMENT_RATE_LIMITS.availabilityPreview;
+  const user = await ctx.rateLimit.consume(`availability-${kind}-user:${userId}`, limit.max, limit.windowMs);
+  const ip = await ctx.rateLimit.consume(`availability-${kind}-ip:${ipAddress?.trim() || "unknown"}`, limit.max, limit.windowMs);
+  return user.allowed && ip.allowed;
+}
+
 async function submit(
   ctx: IdentityContext,
   principal: AuthorizationPrincipal | null,
   rawChange: unknown,
   acknowledgementTokenInput: string | null | undefined,
+  ipAddress?: string | null,
 ): Promise<AdminSuccess | AdminFailure> {
   const auth = await authorize(ctx, principal);
   if (!auth.ok) return auth.failure;
+  if (!(await withinLimit(ctx, auth.userId, ipAddress, "write"))) {
+    return { ok: false, code: "RATE_LIMITED", message: ADMIN_SAFE_MESSAGES.rateLimited };
+  }
   const parsed = availabilityChangeSchema.safeParse(rawChange);
   if (!parsed.success) {
     return { ok: false, code: "VALIDATION", message: ADMIN_SAFE_MESSAGES.invalid, issues: issuesOf(parsed.error) };
@@ -643,25 +724,29 @@ async function submit(
 
 // ---------------------------------------------------------------- public operations
 
-type Base = { principal: AuthorizationPrincipal | null; acknowledgementToken?: string | null };
+type Base = { principal: AuthorizationPrincipal | null; acknowledgementToken?: string | null; ipAddress?: string | null };
 
+/** Generic entry used by the form layer: a full change object (validated by zod inside), same single write path. */
+export function submitAvailabilityChange(ctx: IdentityContext, input: Base & { change: unknown }) {
+  return submit(ctx, input.principal, input.change, input.acknowledgementToken, input.ipAddress);
+}
 export function saveWeeklyHours(ctx: IdentityContext, input: Base & { hours: unknown }) {
-  return submit(ctx, input.principal, { type: "WEEKLY_HOURS", ...(input.hours as object) }, input.acknowledgementToken);
+  return submit(ctx, input.principal, { type: "WEEKLY_HOURS", ...(input.hours as object) }, input.acknowledgementToken, input.ipAddress);
 }
 export function addAvailabilityException(ctx: IdentityContext, input: Base & { exception: unknown }) {
-  return submit(ctx, input.principal, { type: "EXCEPTION_ADD", ...(input.exception as object) }, input.acknowledgementToken);
+  return submit(ctx, input.principal, { type: "EXCEPTION_ADD", ...(input.exception as object) }, input.acknowledgementToken, input.ipAddress);
 }
 export function removeAvailabilityException(ctx: IdentityContext, input: Base & { exceptionId: unknown }) {
-  return submit(ctx, input.principal, { type: "EXCEPTION_REMOVE", exceptionId: input.exceptionId }, input.acknowledgementToken);
+  return submit(ctx, input.principal, { type: "EXCEPTION_REMOVE", exceptionId: input.exceptionId }, input.acknowledgementToken, input.ipAddress);
 }
 export function saveBookingRules(ctx: IdentityContext, input: Base & { rules: unknown }) {
-  return submit(ctx, input.principal, { type: "BOOKING_RULES", ...(input.rules as object) }, input.acknowledgementToken);
+  return submit(ctx, input.principal, { type: "BOOKING_RULES", ...(input.rules as object) }, input.acknowledgementToken, input.ipAddress);
 }
 export function saveAppointmentType(ctx: IdentityContext, input: Base & { appointmentType: unknown }) {
-  return submit(ctx, input.principal, { type: "APPOINTMENT_TYPE_SAVE", ...(input.appointmentType as object) }, input.acknowledgementToken);
+  return submit(ctx, input.principal, { type: "APPOINTMENT_TYPE_SAVE", ...(input.appointmentType as object) }, input.acknowledgementToken, input.ipAddress);
 }
 export function setAppointmentTypeActive(ctx: IdentityContext, input: Base & { publicId: unknown; active: unknown }) {
-  return submit(ctx, input.principal, { type: "APPOINTMENT_TYPE_ACTIVE", publicId: input.publicId, active: input.active }, input.acknowledgementToken);
+  return submit(ctx, input.principal, { type: "APPOINTMENT_TYPE_ACTIVE", publicId: input.publicId, active: input.active }, input.acknowledgementToken, input.ipAddress);
 }
 
 /**
@@ -670,10 +755,13 @@ export function setAppointmentTypeActive(ctx: IdentityContext, input: Base & { p
  */
 export async function previewAvailabilityImpact(
   ctx: IdentityContext,
-  input: { principal: AuthorizationPrincipal | null; change: unknown },
+  input: { principal: AuthorizationPrincipal | null; change: unknown; ipAddress?: string | null },
 ): Promise<AdminPreview | AdminFailure> {
   const auth = await authorize(ctx, input.principal);
   if (!auth.ok) return auth.failure;
+  if (!(await withinLimit(ctx, auth.userId, input.ipAddress, "preview"))) {
+    return { ok: false, code: "RATE_LIMITED", message: ADMIN_SAFE_MESSAGES.rateLimited };
+  }
   const parsed = availabilityChangeSchema.safeParse(input.change);
   if (!parsed.success) {
     return { ok: false, code: "VALIDATION", message: ADMIN_SAFE_MESSAGES.invalid, issues: issuesOf(parsed.error) };
@@ -708,8 +796,8 @@ export async function getAvailabilityConfig(
     weeklyHours: [1, 2, 3, 4, 5, 6, 7].map((dayOfWeek) => {
       const row = config.hours.find((h) => h.dayOfWeek === dayOfWeek);
       return row
-        ? { dayOfWeek, active: row.active, opensLocal: row.opensLocal, closesLocal: row.closesLocal, breaks: row.breaks }
-        : { dayOfWeek, active: false, opensLocal: "09:00", closesLocal: "17:00", breaks: [] };
+        ? { dayOfWeek, active: row.active, opensLocal: row.opensLocal, closesLocal: row.closesLocal, breaks: row.breaks, revision: revisionOf(row.updatedAt) }
+        : { dayOfWeek, active: false, opensLocal: "09:00", closesLocal: "17:00", breaks: [], revision: "none" };
     }),
     exceptions: config.exceptions
       .filter((row) => (row.localDate ? row.localDate >= todayKey : (row.endsAt ?? now) > now))
@@ -724,7 +812,22 @@ export async function getAvailabilityConfig(
         closesLocal: row.closesLocal,
         note: row.note,
       })),
-    bookingRules: config.settings,
-    appointmentTypes: config.types.map((row) => ({ publicId: row.publicId, name: row.name, description: row.description, durationMinutes: row.durationMinutes, bufferBeforeMinutes: row.bufferBeforeMinutes, bufferAfterMinutes: row.bufferAfterMinutes, active: row.active })),
+    bookingRules: {
+      slotGranularityMinutes: config.settings?.slotGranularityMinutes ?? null,
+      minimumNoticeMinutes: config.settings?.minimumNoticeMinutes ?? null,
+      maximumAdvanceDays: config.settings?.maximumAdvanceDays ?? null,
+      cancellationMinimumNoticeMinutes: config.settings?.cancellationMinimumNoticeMinutes ?? null,
+      revision: revisionOf(config.settings?.updatedAt),
+    },
+    appointmentTypes: config.types.map((row) => ({
+      publicId: row.publicId,
+      name: row.name,
+      description: row.description,
+      durationMinutes: row.durationMinutes,
+      bufferBeforeMinutes: row.bufferBeforeMinutes,
+      bufferAfterMinutes: row.bufferAfterMinutes,
+      active: row.active,
+      revision: revisionOf(row.updatedAt),
+    })),
   };
 }

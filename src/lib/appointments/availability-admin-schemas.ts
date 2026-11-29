@@ -27,6 +27,7 @@ export function minutesOf(time: string): number {
 const weeklyHours = z
   .object({
     type: z.literal("WEEKLY_HOURS"),
+    expectedRevision: z.string().max(40).optional(),
     dayOfWeek: z.number().int().min(1).max(7),
     active: z.boolean(),
     opensLocal: TIME,
@@ -91,6 +92,7 @@ const exceptionRemove = z.object({ type: z.literal("EXCEPTION_REMOVE"), exceptio
 const bookingRules = z
   .object({
     type: z.literal("BOOKING_RULES"),
+    expectedRevision: z.string().max(40).optional(),
     slotGranularityMinutes: z.number().int().min(5).max(120).nullable(),
     minimumNoticeMinutes: z.number().int().min(0).max(43_200).nullable(),
     maximumAdvanceDays: z.number().int().min(1).max(MAX_ADVANCE_DAYS_LIMIT).nullable(),
@@ -101,6 +103,7 @@ const bookingRules = z
 const appointmentTypeSave = z
   .object({
     type: z.literal("APPOINTMENT_TYPE_SAVE"),
+    expectedRevision: z.string().max(40).optional(),
     publicId: z.string().regex(PUBLIC_APPOINTMENT_TYPE_ID_PATTERN).optional(),
     name: z.string().trim().min(1).max(80),
     description: z.string().trim().max(500),
@@ -114,6 +117,7 @@ const appointmentTypeSave = z
 const appointmentTypeActive = z
   .object({
     type: z.literal("APPOINTMENT_TYPE_ACTIVE"),
+    expectedRevision: z.string().max(40).optional(),
     publicId: z.string().regex(PUBLIC_APPOINTMENT_TYPE_ID_PATTERN),
     active: z.boolean(),
   })
