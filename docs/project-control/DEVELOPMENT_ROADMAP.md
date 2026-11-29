@@ -7,7 +7,7 @@ M8 local authentication acceptance · M9 Gmail/Upstash hardening · M10 guarded 
 M12 zero-cost local architecture · M13 project-control documentation system (this folder).
 
 ## Current milestone
-**M14 - Availability management: technical plan written and awaiting owner review** (`M14_AVAILABILITY_PLAN.md`). No schema or code change has been made. Authentication milestone is closed for local development; its remaining items are hosted-only (see Blockers).
+**M14 - Availability management (plan approved 2026-11-30): S1 complete** (migration 0008 and schema verification, commit `ddb912b`); **S2 next** (domain service with safeguards A-C). Plan: `M14_AVAILABILITY_PLAN.md`. Authentication milestone is closed for local development; its remaining items are hosted-only (see Blockers).
 
 ## Upcoming (priority order, all zero-cost)
 1. **M14 – Practice availability management:** UI for hours, breaks and exceptions (today they are only seeded) with server-side authorization and tests.

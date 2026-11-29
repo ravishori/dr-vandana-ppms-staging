@@ -6,7 +6,7 @@ Read `README.md` first. This page is a dashboard; evidence lives in the other do
 - Project: Dr. Vandana Rajiv Chaudhary website (public, live) and the Psychology Practice Management System (PPMS, in development).
 - Package version: `0.1.0` (`package.json`, no release tagging).
 - Recorded branch: `integration/ppms-phase1`
-- Recorded commit: `4ef93b9` (documentation-only change after `f33a044`, the code state the last full quality gates ran on). Branch tip and the private `staging` remote tip were both `4ef93b9` on 2026-11-30 before M14 stage S1. Always compare with `git log -1` and `git ls-remote --heads staging`.
+- Recorded commit: `ddb912b` (M14 stage S1; the documentation commit that records it follows). The last **full** quality gates ran on `f33a044` (707/707); S1 was verified with targeted tests only (see `TESTING_QA_STATUS.md`). Always compare with `git log -1` and `git ls-remote --heads staging`.
 - Repositories: private `ravishori/dr-vandana-ppms-staging` (remote `staging`, PPMS only); public `ravishori/dr-vandana-website` (`origin`, no PPMS).
 - Last comprehensive audit: 2026-11-29 (see `LAST_AUDIT.md`; governance verification sprint at `f33a044` the same day)
 
@@ -37,13 +37,13 @@ The "Production ready+" column of the report also counts the three already-live 
 ## Status by area
 - Frontend: PPMS pages exist for login, registration, recovery, patient portal and practice (dashboard, appointments, patients, settings). Public site unchanged. See `PROJECT_FEATURE_REGISTER.md`.
 - Backend: identity, sessions, OTP recovery, appointments, notifications implemented as Server Actions and libraries (`API_STATUS.md`).
-- Database: 7 migration files, 27 tables, all executed only on PGlite and disposable local PostgreSQL 18.6; **none executed on Neon/staging/production** (`DATABASE_STATUS.md`).
+- Database: 8 migration files (0008 added by M14 S1), 27 tables, all executed only on PGlite and disposable local PostgreSQL 18.6; **none executed on Neon/staging/production** (`DATABASE_STATUS.md`).
 - Authentication: complete locally for both roles; MFA dormant by design (DEC-004).
 - Security and QA: `SECURITY_STATUS.md`, `TESTING_QA_STATUS.md`. Latest full run: `f33a044`, 707 passed / 0 failed / 0 skipped; tsc clean, lint 0 errors (2 warnings), build OK, `test:network` 11/11, docs validation OK. Earlier runs at other commits are listed separately and are not combined with it.
 - Deployment: local stack only; hosted staging blocked by the zero-cost decision (`DEPLOYMENT_STATUS.md`).
 
 ## Current milestone
-M14 – availability management: plan approved 2026-11-30; **stage S1 (migration 0008 and schema verification) in progress**. M13 (documentation system) and the authentication milestone are complete for local development.
+M14 – availability management: plan approved 2026-11-30; **S1 (migration 0008 and schema verification) complete at `ddb912b`; S2 (domain service with safeguards A-C) next**. M13 (documentation system) and the authentication milestone are complete for local development.
 
 ## Critical blockers
 1. No approved, commercially suitable hosting (Vercel Hobby is non-commercial; no paid plan approved – DEC-003).
@@ -53,7 +53,7 @@ M14 – availability management: plan approved 2026-11-30; **stage S1 (migration
 
 ## Immediate next actions
 1. Push the sprint commits to the private mirror (`staging` remote only).
-2. M14 plan approved (decisions plus safeguards A-C); stage S1 (migration 0008 and schema verification) is the active work.
+2. M14 stage S2: `availability-admin.ts` with conflict revalidation inside the locked transaction, atomic audit and appointment-type integrity checks.
 3. Decide hosting before any hosted verification.
 
 ## Recent decisions

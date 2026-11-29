@@ -13,12 +13,13 @@ Source of truth for structure: `drizzle/*.sql` (+ `*.down.sql` for every migrati
 | `0005_notification_dispatch.sql` | 2 | yes | same as above |
 | `0006_otp_delivery_metadata.sql` | 0 (alters) | yes | same as above |
 | `0007_must_change_password.sql` | 0 (alters) | yes | same as above |
+| `0008_availability_constraints.sql` | 0 (5 CHECK constraints + 1 partial unique index; M14 S1) | yes | PGlite (every test run, plus up/down/up and legacy-data tests); disposable local PostgreSQL 18.6 `ppms_local_m14s1` on 2026-11-30 at `ddb912b`: `migrate-local` SCHEMA PASS, constraints all validated, down removed all objects with the data row intact, up run twice (idempotent), destructive `schema.pg.test.ts` passed on that database. **Never executed on Neon, hosted staging or production.** |
 
 **Never executed against:** Neon, any hosted staging database, or any production database. Down migrations were not executed in this session.
-Local disposable databases (`ppms_local_accept01`, `ppms_local_zerocost`, `ppms_local_final`) were migrated with `SCHEMA PASS` and deleted afterwards.
+Local disposable databases (`ppms_local_accept01`, `ppms_local_zerocost`, `ppms_local_final`, `ppms_local_gov`, `ppms_local_m14s1`) were migrated with `SCHEMA PASS` and deleted afterwards.
 What the live website's `DATABASE_URL` points to, and whether it holds any tables, is NOT_AUDITED (the Vercel variables exist; values were not read).
 
-## 2. Tables (27, generated from the CREATE TABLE statements in the migration files)
+## 2. Tables (27, unchanged by 0008; generated from the CREATE TABLE statements in the migration files)
 Columns are as created; later `ALTER TABLE` additions (0002, 0005, 0006, 0007) are not repeated here. NN = NOT NULL. Table-level constraints are counted, not listed.
 Sensitive-data classes: **Identity/PII** `users`, `patient_profiles`, `psychologist_profiles`; **Secrets (hashed or encrypted)** `users.password_hash`, `sessions.token_hash`,
 `email_verifications`, `phone_verifications`, `password_reset_tokens`, `mfa_credentials`, `mfa_recovery_codes`; **Audit/security** `audit_logs`, `security_events`, `otp_attempts`;
@@ -55,6 +56,7 @@ Sensitive-data classes: **Identity/PII** `users`, `patient_profiles`, `psycholog
 | `appointment_notification_attempts` | 0005 | 9 | id uuid PK; delivery_id uuid FK→appointment_notification_deliveries NN; attempt_number integer NN; attempted_at timestamptz NN; result text NN; error_code text; provider_message_id text; duration_ms integer; result in (+1 table constraints) |
 
 ## 3. Indexes, constraints and relationships
+- **0008 (M14 S1):** `availability_exceptions_shape_check` (full-day closure needs a date; custom availability needs a date and `opens_local < closes_local`; unavailable period needs `starts_at < ends_at`), `appointment_types_duration_bounds_check` (5-480 minutes), `appointment_types_buffer_bounds_check` (each buffer ≤ 240), `practice_settings_granularity_bounds_check` (NULL or 5-120), `practice_settings_advance_bounds_check` (NULL or ≤ 730), and unique partial index `availability_exceptions_full_day_uidx` (one full-day closure per psychologist and date). Constraints are added `NOT VALID` then validated; the migration is idempotent and reversible. Schema verification (`src/lib/identity/schema-verification.ts`) requires every constraint **validated** and the index **unique and partial**, and was shown on real PostgreSQL to fail when the index is dropped, replaced by a non-unique/non-partial one, or when a constraint is dropped or left `NOT VALID`.
 - 0001: 24 indexes, including a unique index on normalized email (`users_email_normalized_uidx`).
 - 0003: 13 indexes and **2 exclusion constraints** (`btree_gist`) that prevent overlapping occupied appointment times; uses `public_id` text identifiers for external references.
 - 0004: 2 indexes (idempotency table); 0005–0006: 8 indexes in total. Individual index definitions were not reviewed line by line.

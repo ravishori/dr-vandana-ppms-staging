@@ -2,6 +2,9 @@
 
 Chronological, newest first. Dates are commit dates (IST). Hashes are on `integration/ppms-phase1`.
 
+## 2026-11-30
+- `ddb912b` M14 S1: migration `0008_availability_constraints` (+ down): 5 CHECK constraints and one partial unique index, no new tables, idempotent and reversible; schema verification now requires the constraints validated and the index unique and partial (fails closed otherwise); 31 new/updated tests; real-PostgreSQL up/down evidence. Plan updated with owner safeguards A-C (conflict revalidation, transactional auditing, appointment-type integrity); DEC-012 recorded.
+
 ## 2026-11-29
 - Docs: M14 availability-management technical plan (`M14_AVAILABILITY_PLAN.md`) and seven planned feature rows (AVAIL-001..007, all `NOT_STARTED`). No code or schema change.
 - Governance verification sprint (commit `f33a044` plus documentation): source-URL tests made deterministic (`src/data/ai/knowledge/source-urls.ts`, injected fetch) with a separate live check `npm run test:network` (`scripts/check-source-urls.ts`, CI step); new `patient-isolation.test.ts` (15 operations); register Scope column and per-scope metrics; live OTP consumed-code reuse and HTML/RSC isolation verification; full gates 707/707.
