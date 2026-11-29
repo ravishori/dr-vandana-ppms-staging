@@ -87,7 +87,49 @@ export const REQUIRED_INDEXES = [
   "booking_idempotency_user_op_key_uidx",
   "appointment_delivery_outbox_channel_role_uidx",
   "appointments_public_id_uidx",
+  "availability_exceptions_full_day_uidx",
 ] as const;
+
+/**
+ * Migration 0008 (availability configuration). Each must exist AND be validated: a constraint left
+ * `NOT VALID` would not protect existing rows, so it fails verification like a missing one.
+ */
+export const REQUIRED_AVAILABILITY_CONSTRAINTS = [
+  "availability_exceptions_shape_check",
+  "appointment_types_duration_bounds_check",
+  "appointment_types_buffer_bounds_check",
+  "practice_settings_granularity_bounds_check",
+  "practice_settings_advance_bounds_check",
+] as const;
+
+export const FULL_DAY_CLOSURE_INDEX = "availability_exceptions_full_day_uidx";
+
+export function evaluateAvailabilityConstraints(rows: ConstraintCatalogRow[]): SchemaCheck[] {
+  return REQUIRED_AVAILABILITY_CONSTRAINTS.flatMap((name): SchemaCheck[] => {
+    const row = rows.find((candidate) => candidate.name === name);
+    const validated =
+      row !== undefined &&
+      row.contype === "c" &&
+      typeof row.definition === "string" &&
+      row.definition.length > 0 &&
+      !/\bnot valid\b/i.test(row.definition);
+    return [
+      { name: `constraint:${name}`, status: row ? "PASS" : "FAIL" },
+      { name: `constraint-validated:${name}`, status: validated ? "PASS" : "FAIL" },
+    ];
+  });
+}
+
+/** The closure index must be UNIQUE, partial on FULL_DAY_CLOSURE, over (psychologist, date). */
+export function evaluateFullDayClosureIndex(definition: string | null | undefined): SchemaCheck {
+  const text = (definition ?? "").toLowerCase().replace(/\s+/g, " ");
+  const ok =
+    text.includes("create unique index") &&
+    text.includes("psychologist_user_id") &&
+    text.includes("local_date") &&
+    text.includes("full_day_closure");
+  return { name: `index-definition:${FULL_DAY_CLOSURE_INDEX}`, status: ok ? "PASS" : "FAIL" };
+}
 
 export const REQUIRED_TRIGGERS = ["appointment_history_no_update"] as const;
 
@@ -249,10 +291,11 @@ export async function verifyPracticeSchema(
     "name",
   );
   const constraintCatalog = await query(CONSTRAINT_CATALOG_SQL);
-  const indexes = namesFrom(
-    await query("SELECT indexname AS name FROM pg_indexes WHERE schemaname = 'public'"),
-    "name",
+  const indexRows = await query(
+    "SELECT indexname AS name, indexdef AS definition FROM pg_indexes WHERE schemaname = 'public'",
   );
+  const indexes = namesFrom(indexRows, "name");
+  const fullDayIndexRow = indexRows.find((row) => row.name === FULL_DAY_CLOSURE_INDEX);
   const triggers = namesFrom(
     await query("SELECT tgname AS name FROM pg_trigger WHERE NOT tgisinternal"),
     "name",
@@ -266,7 +309,9 @@ export async function verifyPracticeSchema(
     ...checksFor(REQUIRED_TABLES, tables, "table"),
     ...checksFor(REQUIRED_EXTENSIONS, extensions, "extension"),
     ...evaluateAppointmentsBlockingOccupiedExclusion(exclusionCatalogRow),
+    ...evaluateAvailabilityConstraints(constraintCatalog.map(constraintRowFrom).filter((row): row is ConstraintCatalogRow => row !== undefined)),
     ...checksFor(REQUIRED_INDEXES, indexes, "index"),
+    evaluateFullDayClosureIndex(asOptionalString(fullDayIndexRow?.definition)),
     ...checksFor(REQUIRED_TRIGGERS, triggers, "trigger"),
   ];
   return summarizeSchemaChecks(checks);

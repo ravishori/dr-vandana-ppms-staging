@@ -8,6 +8,8 @@ import {
   CANONICAL_BLOCKING_OCCUPIED_EXCL_DEFINITION,
   CONSTRAINT_CATALOG_SQL,
   EXCLUSION_BLOCKING_STATUSES,
+  FULL_DAY_CLOSURE_INDEX,
+  REQUIRED_AVAILABILITY_CONSTRAINTS,
   REQUIRED_CONSTRAINTS,
   REQUIRED_EXTENSIONS,
   REQUIRED_INDEXES,
@@ -20,6 +22,23 @@ import {
   verifyPracticeSchema,
 } from "@/lib/identity/schema-verification";
 
+const VALID_AVAILABILITY_ROWS = REQUIRED_AVAILABILITY_CONSTRAINTS.map((name) => ({
+  name,
+  contype: "c",
+  relname: "availability_exceptions",
+  definition: "CHECK ((duration_minutes >= 5))",
+}));
+
+const FULL_DAY_INDEX_DEFINITION =
+  "CREATE UNIQUE INDEX availability_exceptions_full_day_uidx ON public.availability_exceptions USING btree (psychologist_user_id, local_date) WHERE (kind = 'FULL_DAY_CLOSURE'::text)";
+
+function validIndexRows() {
+  return REQUIRED_INDEXES.map((name) => ({
+    name,
+    definition: name === FULL_DAY_CLOSURE_INDEX ? FULL_DAY_INDEX_DEFINITION : `CREATE INDEX ${name}`,
+  }));
+}
+
 const VALID_EXCLUSION_ROW = {
   name: "appointments_blocking_occupied_excl",
   contype: "x",
@@ -31,7 +50,7 @@ async function mockCatalog(options: {
   tables?: readonly string[];
   extensions?: readonly string[];
   constraints?: Record<string, unknown>[];
-  indexes?: readonly string[];
+  indexes?: Record<string, unknown>[];
   triggers?: readonly string[];
 }) {
   return verifyPracticeSchema(async (sql) => {
@@ -42,10 +61,10 @@ async function mockCatalog(options: {
       return (options.extensions ?? REQUIRED_EXTENSIONS).map((name) => ({ name }));
     }
     if (sql.includes("pg_constraint") || sql.includes("pg_get_constraintdef")) {
-      return options.constraints ?? [VALID_EXCLUSION_ROW];
+      return options.constraints ?? [VALID_EXCLUSION_ROW, ...VALID_AVAILABILITY_ROWS];
     }
     if (sql.includes("pg_indexes")) {
-      return (options.indexes ?? REQUIRED_INDEXES).map((name) => ({ name }));
+      return options.indexes ?? validIndexRows();
     }
     if (sql.includes("pg_trigger")) {
       return (options.triggers ?? REQUIRED_TRIGGERS).map((name) => ({ name }));
@@ -230,12 +249,64 @@ describe("practice schema verification", () => {
         name: `index:${name}`,
         status: "PASS" as const,
       })),
+      ...REQUIRED_AVAILABILITY_CONSTRAINTS.map((name) => ({
+        name: `constraint:${name}`,
+        status: "PASS" as const,
+      })),
       ...REQUIRED_TRIGGERS.map((name) => ({
         name: `trigger:${name}`,
         status: "PASS" as const,
       })),
     ]);
     assert.equal(report.status, "PASS");
+  });
+
+  it("passes against a catalog that contains the 0008 constraints (validated) and the closure index", async () => {
+    const report = await mockCatalog({});
+    assert.equal(report.status, "PASS");
+    assert.ok(report.checks.some((c) => c.name === "constraint-validated:availability_exceptions_shape_check" && c.status === "PASS"));
+    assert.ok(report.checks.some((c) => c.name === `index-definition:${FULL_DAY_CLOSURE_INDEX}` && c.status === "PASS"));
+  });
+
+  for (const missing of REQUIRED_AVAILABILITY_CONSTRAINTS) {
+    it(`fails closed when 0008 constraint ${missing} is missing`, async () => {
+      const report = await mockCatalog({
+        constraints: [VALID_EXCLUSION_ROW, ...VALID_AVAILABILITY_ROWS.filter((row) => row.name !== missing)],
+      });
+      assert.equal(report.status, "FAIL");
+      assert.ok(report.checks.some((c) => c.name === `constraint:${missing}` && c.status === "FAIL"));
+    });
+
+    it(`fails closed when 0008 constraint ${missing} is left NOT VALID`, async () => {
+      const report = await mockCatalog({
+        constraints: [
+          VALID_EXCLUSION_ROW,
+          ...VALID_AVAILABILITY_ROWS.map((row) =>
+            row.name === missing ? { ...row, definition: `${row.definition} NOT VALID` } : row,
+          ),
+        ],
+      });
+      assert.equal(report.status, "FAIL");
+      assert.ok(report.checks.some((c) => c.name === `constraint-validated:${missing}` && c.status === "FAIL"));
+    });
+  }
+
+  it("fails closed when the full-day closure index is missing", async () => {
+    const report = await mockCatalog({ indexes: validIndexRows().filter((row) => row.name !== FULL_DAY_CLOSURE_INDEX) });
+    assert.equal(report.status, "FAIL");
+    assert.ok(report.checks.some((c) => c.name === `index:${FULL_DAY_CLOSURE_INDEX}` && c.status === "FAIL"));
+    assert.ok(report.checks.some((c) => c.name === `index-definition:${FULL_DAY_CLOSURE_INDEX}` && c.status === "FAIL"));
+  });
+
+  it("fails closed when the full-day closure index is not unique or not partial", async () => {
+    for (const definition of [
+      FULL_DAY_INDEX_DEFINITION.replace("UNIQUE ", ""),
+      FULL_DAY_INDEX_DEFINITION.replace(" WHERE (kind = 'FULL_DAY_CLOSURE'::text)", ""),
+    ]) {
+      const rows = validIndexRows().map((row) => (row.name === FULL_DAY_CLOSURE_INDEX ? { ...row, definition } : row));
+      const report = await mockCatalog({ indexes: rows });
+      assert.equal(report.status, "FAIL");
+    }
   });
 
   it("does not require clinical record tables in Option B schema verification", () => {
