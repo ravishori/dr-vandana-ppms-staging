@@ -34,6 +34,9 @@ net
           current.raw = buffer.slice(0, end);
           buffer = buffer.slice(end + (end === 0 ? 3 : 5));
           messages.push({ receivedAt: new Date().toISOString(), from: current.from, to: current.to, raw: current.raw });
+          if (messages.length > 200) {
+            messages.shift(); // bounded memory: this is a development tool
+          }
           current = { from: "", to: [], raw: "" };
           inData = false;
           socket.write("250 queued\r\n");

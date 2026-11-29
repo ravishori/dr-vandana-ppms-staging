@@ -1,0 +1,32 @@
+# Changelog
+
+Chronological, newest first. Dates are commit dates (IST). Hashes are on `integration/ppms-phase1`.
+
+## 2026-11-29
+- Docs: project-control documentation system and governance scripts (`docs:audit`, `docs:validate`, `docs:report`). *(this change)*
+- Security/test: `dev-tooling-guard.test.ts` proves the local mail sink and in-memory limiter cannot be used in staging/production; sink message buffer bounded; hosted-staging plan rewritten for zero paid services.
+- `62169a2` Docs: zero-cost development architecture and local development SMTP sink (`scripts/dev-smtp-sink.mjs`).
+- `cca232b` Feature: psychologist dashboard, patients list and settings pages (previously 404), each behind the server-side session gate; new `practice-overview` queries scoped to the signed-in psychologist; 3 tests.
+- Process: private repository `dr-vandana-ppms-staging` created, history scanned with gitleaks (8 fixture findings, no real secrets), only `integration/ppms-phase1` pushed. Worktree metadata repaired with `git worktree repair` after the repository folder moved to `D:\ravishori\Dr-vandana`.
+- Testing: manual live local verification of recovery, expiry, rate limiting, isolation and dashboards (see `TESTING_QA_STATUS.md`).
+
+## 2026-11-21
+- `aff7c14` Test fix: effective no-literal-credential check in the seed tests.
+- `51202fd` Feature: independent credential per synthetic staging account (three variables, 12+ characters, mutually different).
+- `2761f5b` Feature: guarded synthetic account seed for hosted staging (`npm run db:seed:staging`).
+- `0995fc4` Security: Gmail SMTP error classification; bounded, private, fail-closed Upstash limiter.
+- `409506d` Testing: local authentication acceptance; email-only OTP provider (`OTP_PROVIDER=smtp`); shared per-process rate limiter.
+- `6ffae81` Safety: local-only migration and provisioning guards (`migrate-local`, `assertLocalDisposableTarget`).
+- `40ef0e8` Fix: reject password-only psychologist sessions when MFA becomes required.
+- `cb43807` Feature: authentication acceptance and staging readiness (session durations, MFA mode, fresh-password scope, checklist).
+- `06d14b9` Feature: password-based authentication with dormant MFA; OTP recovery; Remember Me.
+- `3297c0d` Feature: guarded `PSYCHOLOGIST_MFA_MODE`.
+- `513a406` Feature: psychologist authentication UI.
+- `c56c353` Feature: email notifications (migration `0005`).
+- Earlier commits on the branch (identity foundation `0001`/`0002`, appointment engine `0003`/`0004`, patient portal, lifecycle, edge protection) are listed by `git log e5183d3..HEAD`.
+
+## Database modifications
+Migrations `0001`–`0007` (see `DATABASE_STATUS.md`). No migration has been executed against any hosted database.
+
+## API changes
+No HTTP API added. Server Actions added for PPMS (see `API_STATUS.md`).

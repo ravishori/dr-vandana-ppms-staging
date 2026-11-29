@@ -1,0 +1,6 @@
+#!/bin/sh
+# Optional: enable with  git config core.hooksPath .githooks
+# Validates the project-control documents when any of them is staged.
+if git diff --cached --name-only | grep -q "^docs/project-control/"; then
+  npm run --silent docs:validate || exit 1
+fi

@@ -1,0 +1,36 @@
+# Development roadmap
+
+## Completed milestones (evidence in git history and `CHANGELOG.md`)
+M1 identity foundation and migrations (`0001`, `0002`) · M2 appointment engine (`0003`, `0004`) · M3 patient portal and appointment lifecycle ·
+M4 email notifications (`0005`) · M5 edge protection · M6 psychologist authentication UI and `PSYCHOLOGIST_MFA_MODE` · M7 authentication simplification (password + OTP recovery, dormant MFA) ·
+M8 local authentication acceptance · M9 Gmail/Upstash hardening · M10 guarded staging seed with independent credentials · M11 practice dashboard, patients and settings ·
+M12 zero-cost local architecture · M13 project-control documentation system (this folder).
+
+## Current milestone
+**Authentication milestone close-out (local):** verified locally; remaining items are hosted-only (see Blockers). Proposed next: M14 below.
+
+## Upcoming (priority order, all zero-cost)
+1. **M14 – Practice availability management:** UI for hours, breaks and exceptions (today they are only seeded) with server-side authorization and tests.
+2. **M15 – Patient detail view for the psychologist (operational data only):** pagination/search for the Patients page; no clinical data.
+3. **M16 – Browser end-to-end tests** (a free local runner) for login, recovery, booking and isolation, replacing the manual run.
+4. **M17 – CSRF/XSS hardening review:** explicit cross-origin POST test, tighten CSP where feasible.
+5. **M18 – Hosting decision:** choose commercial-suitable hosting at a cost the owner approves; then the deferred hosted-staging verification.
+6. **Later (gated):** clinical features only after the Phase 2 gate and owner approval; WhatsApp out of scope.
+
+## Technical debt
+- Only PostgreSQL 18.6 locally; PG 16 compatibility is proven only by CI (not re-read).
+- `npm test` is slow (~6 min) and some tests contact external websites; make network tests optional.
+- Test discovery only covers `src/lib` and `src/data`; tests elsewhere are silently skipped.
+- Dev-server logging of action arguments; per-IP limiter lockout on shared IPs; sessions from before the password-only marker.
+- Minimal Settings page; unreachable "Dashboard" analytics beyond four counts.
+
+## Dependencies
+Hosted verification depends on the hosting decision and free-tier accounts the owner creates; Gmail needs an owner-entered App Password; clinical work depends on legal/privacy sign-off.
+
+## Blockers
+1. No approved commercial-suitable hosting (Hobby is non-commercial; no paid plan approved).
+2. HTTPS cookies, real SMTP, live Upstash, Neon/PG 16 unverified.
+3. Real psychologist account, real patient data and clinical features not approved.
+
+## Proposed next development activity
+Start M14 (availability management) with a Level 1 targeted audit of `src/lib/appointments/availability.ts` and the `practice_hours` / `availability_exceptions` tables.
