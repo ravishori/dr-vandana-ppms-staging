@@ -69,12 +69,19 @@ Psychologist: full access to own configuration. Patient, anonymous, other roles:
 ## 4. Stages (each ends with targeted tests, documentation update and a local commit; push only to `staging`)
 | Stage | Work | Exit evidence |
 |---|---|---|
-| S1 | Migration `0008` + down + `migrate-local` + schema verification (new constraints and index required, constraints must be validated, not `NOT VALID`) | PGlite and disposable PostgreSQL migrate; down tested; verification fails when a constraint or the index is missing; `DATABASE_STATUS.md` updated |
-| S2 | `availability-admin.ts`, validation, audit actions, impact preview | unit tests incl. authorization matrix and boundary cases |
+| S1 (DONE at `ddb912b`) | Migration `0008` + down + `migrate-local` + schema verification (new constraints and index required, constraints must be validated, not `NOT VALID`) | PGlite and disposable PostgreSQL migrate; down tested; verification fails when a constraint or the index is missing; `DATABASE_STATUS.md` updated |
+| S2 | `availability-admin.ts`, validation, audit actions, impact preview - **DONE at `6f70b2d`** | 17 tests incl. authorization matrix, isolation, boundaries, staleness, audit rollback, type integrity |
 | S3 | Psychologist UI and Server Actions, nav link | tests plus live local browser check |
 | S4 | Patient UX additions | tests plus live local booking check |
 | S5 | Real-PostgreSQL concurrency tests on a disposable cluster | recorded results |
 | S6 | Full quality gates (tests, tsc, eslint, build, docs audit/validate/report), register/status/changelog/security updates, final commit | gate results with exact SHA |
+
+### 4.1 S2 deviations and deferrals (recorded honestly)
+- The two-tab edit token based on `updated_at` (section 3.2) is deferred to S3, where the form that carries it exists.
+- The acknowledgement token is a SHA-256 over the caller id, the exact change, and the conflicting appointments (id, kind, status, times, version); it is acknowledgement, not authentication.
+- Conflict detection compares each active appointment's stored range with the proposed working windows (introduced conflicts only) and, for type changes, stored length, buffers and active flag. A pending reschedule proposal's proposed range is not considered.
+- No per-user rate limit on configuration writes yet (low risk: authenticated single psychologist); candidate for S3.
+- A booking-versus-configuration race is tested serialised on PGlite's one connection; real concurrent connections are stage S5.
 
 ## 5. Dependencies
 Features AUTH-001, AUTH-012, APPT-002, APPT-003, APPT-004; decisions DEC-001, DEC-007, DEC-011; tooling `migrate-local`, `docs-governance`; a local PostgreSQL for S5. No external service.

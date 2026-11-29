@@ -66,5 +66,6 @@ Sensitive-data classes: **Identity/PII** `users`, `patient_profiles`, `psycholog
 - Integrity: foreign keys, exclusion constraints, optimistic `version` on appointments, idempotency table. Verified only on PGlite and local PostgreSQL 18.6 (`scripts/migrate-local.ts` ends with the schema verification result `SCHEMA PASS`).
 - Access control: application-level (server-side authorization on every query; queries are scoped to the signed-in user). No row-level security. Database roles: only the owner role has been used.
 - Backup and recovery: **NOT_STARTED** – no backup exists, because no hosted database exists. Neon Free restore windows are unverified. Real data is not permitted on this stack.
+- Audit: M14 S2 writes `audit_logs` rows with actions `AVAILABILITY_HOURS_UPDATED`, `AVAILABILITY_EXCEPTION_ADDED`, `AVAILABILITY_EXCEPTION_REMOVED`, `AVAILABILITY_RULES_UPDATED`, `APPOINTMENT_TYPE_SAVED`, `APPOINTMENT_TYPE_ACTIVE_CHANGED`, `AVAILABILITY_CHANGE_DENIED` (free-text `action` column; no schema change; no patient data in metadata).
 - Guards: `assertLocalDisposableTarget` (loopback, non-5432, `ppms_local_*`) and `assertStagingMigrateTarget` (Neon Singapore direct endpoint, `ppms_staging`) refuse everything else before connecting.
 - `*.pg.test.ts` files drop the public schema: never run them against a database that matters.

@@ -6,7 +6,7 @@ Read `README.md` first. This page is a dashboard; evidence lives in the other do
 - Project: Dr. Vandana Rajiv Chaudhary website (public, live) and the Psychology Practice Management System (PPMS, in development).
 - Package version: `0.1.0` (`package.json`, no release tagging).
 - Recorded branch: `integration/ppms-phase1`
-- Recorded commit: `ddb912b` (M14 stage S1; the documentation commit that records it follows). The last **full** quality gates ran on `f33a044` (707/707); S1 was verified with targeted tests only (see `TESTING_QA_STATUS.md`). Always compare with `git log -1` and `git ls-remote --heads staging`.
+- Recorded commit: `6f70b2d` (M14 stage S2; the documentation commit that records it follows). The last **full** quality gates ran on `f33a044` (707/707); S1 and S2 were verified with targeted tests and a 567-test regression subset only (see `TESTING_QA_STATUS.md`). Always compare with `git log -1` and `git ls-remote --heads staging`.
 - Repositories: private `ravishori/dr-vandana-ppms-staging` (remote `staging`, PPMS only); public `ravishori/dr-vandana-website` (`origin`, no PPMS).
 - Last comprehensive audit: 2026-11-29 (see `LAST_AUDIT.md`; governance verification sprint at `f33a044` the same day)
 
@@ -43,7 +43,7 @@ The "Production ready+" column of the report also counts the three already-live 
 - Deployment: local stack only; hosted staging blocked by the zero-cost decision (`DEPLOYMENT_STATUS.md`).
 
 ## Current milestone
-M14 – availability management: plan approved 2026-11-30; **S1 (migration 0008 and schema verification) complete at `ddb912b`; S2 (domain service with safeguards A-C) next**. M13 (documentation system) and the authentication milestone are complete for local development.
+M14 – availability management: plan approved 2026-11-30; **S1 (migration 0008, `ddb912b`) and S2 (domain service with safeguards A-C, `6f70b2d`) complete; S3 (psychologist UI and Server Actions) awaits approval**. M13 (documentation system) and the authentication milestone are complete for local development.
 
 ## Critical blockers
 1. No approved, commercially suitable hosting (Vercel Hobby is non-commercial; no paid plan approved – DEC-003).
@@ -53,7 +53,7 @@ M14 – availability management: plan approved 2026-11-30; **S1 (migration 0008 
 
 ## Immediate next actions
 1. Push the sprint commits to the private mirror (`staging` remote only).
-2. M14 stage S2: `availability-admin.ts` with conflict revalidation inside the locked transaction, atomic audit and appointment-type integrity checks.
+2. Owner approval for M14 stage S3 (psychologist availability page and Server Actions on top of the S2 service).
 3. Decide hosting before any hosted verification.
 
 ## Recent decisions

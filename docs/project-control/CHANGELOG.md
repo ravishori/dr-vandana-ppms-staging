@@ -3,6 +3,7 @@
 Chronological, newest first. Dates are commit dates (IST). Hashes are on `integration/ppms-phase1`.
 
 ## 2026-11-30
+- `6f70b2d` M14 S2: `availability-admin.ts` and `availability-admin-schemas.ts` (backend service, no UI): authorization and psychologist scoping on every operation; zod validation; single write path that takes the calendar lock first, recomputes conflicts in the locked transaction with a staleness-proof acknowledgement token, writes the audit row atomically, and never modifies appointments; appointment-type integrity checks; 17 tests, regression subset 567/567.
 - `ddb912b` M14 S1: migration `0008_availability_constraints` (+ down): 5 CHECK constraints and one partial unique index, no new tables, idempotent and reversible; schema verification now requires the constraints validated and the index unique and partial (fails closed otherwise); 31 new/updated tests; real-PostgreSQL up/down evidence. Plan updated with owner safeguards A-C (conflict revalidation, transactional auditing, appointment-type integrity); DEC-012 recorded.
 
 ## 2026-11-29

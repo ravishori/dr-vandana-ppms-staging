@@ -23,6 +23,9 @@ in the repository are from the existing website. Inventory taken from `src/app/*
 `/psychologist/practice` (dashboard), `/patients`, `/settings`, `/appointments[/id]` call `requireAuthorizedPracticeSession()`; `/patient/*` pages validate the patient session.
 Edge middleware (`src/middleware.ts`) only checks cookie presence and redirects to login; it is not the authorization layer.
 
+## Service layer added by M14 S2 (no HTTP endpoint or Server Action yet; those arrive in S3)
+`src/lib/appointments/availability-admin.ts`: `getAvailabilityConfig`, `saveWeeklyHours`, `addAvailabilityException`, `removeAvailabilityException`, `saveBookingRules`, `saveAppointmentType`, `setAppointmentTypeActive`, `previewAvailabilityImpact`. Authorization: psychologist session principal required (authorized inside the service). Validation: zod (`availability-admin-schemas.ts`). Status: TESTED_LOCAL (17 tests).
+
 ## Gaps
 No OpenAPI/contract document, no API-level (HTTP) integration test suite; behaviour is verified through action-level unit tests and a manual local run.
 Response/validation details per action are summarized from code reading and tests, not generated; update this file when actions change.
