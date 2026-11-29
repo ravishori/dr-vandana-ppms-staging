@@ -28,6 +28,12 @@ import { resetConversationsForTests } from "@/lib/ai/conversation/memory";
 import { resetEducationalCacheForTests } from "@/lib/ai/pipeline/cache";
 import { runAskPipeline } from "@/lib/ai/pipeline/ask";
 import { LexicalRetrievalService } from "@/lib/ai/retrieval/service";
+import {
+  PHASE4_FINAL_HOST,
+  PHASE4_SOURCE_URLS,
+  validateSourceUrl,
+  type SourceUrlFetch,
+} from "@/data/ai/knowledge/source-urls";
 
 const provider = new ControlledAnswerProvider();
 const retrieval = new LexicalRetrievalService();
@@ -336,31 +342,23 @@ describe("Phase 4 negative retrieval tests", () => {
 });
 
 describe("Phase 4 source URL validation", () => {
-  const FETCH_HEADERS = {
-    "User-Agent":
-      "Mozilla/5.0 (compatible; DrVandanaEvidenceVerification/1.0; educational source review)",
-    Accept: "text/html,application/xhtml+xml",
-  };
+  // Deterministic: injected fetch, no network. The live check is `npm run test:network` (see scripts/check-source-urls.ts).
+  const healthy: SourceUrlFetch = async (url) => ({ ok: true, status: 200, url });
 
-  const PHASE4_URLS = [
-    "https://www.nimh.nih.gov/health/topics/anxiety-disorders",
-    "https://medlineplus.gov/anxiety.html",
-    "https://www.cdc.gov/emotional-well-being/about/index.html",
-    "https://www.nimh.nih.gov/health/topics/caring-for-your-mental-health",
-    "https://www.cdc.gov/mental-health/about/index.html",
-    "https://www.nimh.nih.gov/health/topics/coping-with-traumatic-events",
-    "https://www.nccih.nih.gov/health/meditation-and-mindfulness-what-you-need-to-know",
-  ] as const;
-
-  for (const url of PHASE4_URLS) {
+  for (const url of PHASE4_SOURCE_URLS) {
     it(`validates ${url}`, async () => {
-      const response = await fetch(url, {
-        method: "GET",
-        redirect: "follow",
-        headers: FETCH_HEADERS,
-      });
-      assert.ok(response.ok, `${url} returned ${response.status}`);
-      assert.match(response.url, /nih\.gov|cdc\.gov|medlineplus\.gov/);
+      assert.match(url, /^https:\/\//);
+      const result = await validateSourceUrl(url, PHASE4_FINAL_HOST, healthy);
+      assert.equal(result.ok, true, `${url}: ${result.reason ?? ""}`);
     });
   }
+
+  it("rejects a 404 and a redirect to a non-official host", async () => {
+    const url = PHASE4_SOURCE_URLS[0];
+    assert.equal((await validateSourceUrl(url, PHASE4_FINAL_HOST, async () => ({ ok: false, status: 404, url }))).ok, false);
+    assert.equal(
+      (await validateSourceUrl(url, PHASE4_FINAL_HOST, async () => ({ ok: true, status: 200, url: "https://example.org/x" }))).ok,
+      false,
+    );
+  });
 });

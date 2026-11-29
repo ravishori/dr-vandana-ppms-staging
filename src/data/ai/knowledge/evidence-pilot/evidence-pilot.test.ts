@@ -16,13 +16,12 @@ import {
 } from "@/lib/ai/knowledge/library/semantics";
 import { knowledgeRepository } from "@/lib/ai/knowledge/repository";
 import type { KnowledgeDocument } from "@/types/ai";
-
-const PILOT_URLS = [
-  "https://www.who.int/news-room/questions-and-answers/item/stress",
-  "https://www.who.int/news-room/fact-sheets/detail/depression",
-  "https://www.who.int/news-room/fact-sheets/detail/mental-health-strengthening-our-response",
-  "https://www.nimh.nih.gov/health/topics/psychotherapies",
-] as const;
+import {
+  PILOT_FINAL_HOST,
+  PILOT_SOURCE_URLS,
+  validateSourceUrl,
+  type SourceUrlFetch,
+} from "@/data/ai/knowledge/source-urls";
 
 function requiredPilotFields(doc: KnowledgeDocument) {
   assert.ok(doc.source_tier, `${doc.id} missing source_tier`);
@@ -125,12 +124,21 @@ describe("Phase 3–4 controlled evidence sources", () => {
     assert.equal(cbt!.published_source_count, 1);
   });
 
-  it("validates pilot source URLs resolve to official pages", async () => {
-    for (const url of PILOT_URLS) {
-      const response = await fetch(url, { method: "GET", redirect: "follow" });
-      assert.ok(response.ok, `${url} returned ${response.status}`);
-      const finalUrl = response.url;
-      assert.match(finalUrl, /who\.int|nih\.gov/);
+  it("pilot source URLs are https links on official hosts (deterministic; live check: npm run test:network)", async () => {
+    // Injected fetch: no network. A healthy official site answers 200 at the same URL.
+    const healthy: SourceUrlFetch = async (url) => ({ ok: true, status: 200, url });
+    for (const url of PILOT_SOURCE_URLS) {
+      assert.match(url, /^https:\/\//);
+      const result = await validateSourceUrl(url, PILOT_FINAL_HOST, healthy);
+      assert.equal(result.ok, true, `${url}: ${result.reason ?? ""}`);
     }
+  });
+
+  it("the source URL validator rejects broken links and redirects to non-official hosts", async () => {
+    const url = PILOT_SOURCE_URLS[0];
+    const notFound = await validateSourceUrl(url, PILOT_FINAL_HOST, async () => ({ ok: false, status: 404, url }));
+    assert.equal(notFound.ok, false);
+    const hijacked = await validateSourceUrl(url, PILOT_FINAL_HOST, async () => ({ ok: true, status: 200, url: "https://example.org/stress" }));
+    assert.equal(hijacked.ok, false);
   });
 });

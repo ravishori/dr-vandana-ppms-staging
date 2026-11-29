@@ -109,7 +109,7 @@ function validate() {
   const rows = tableRows(read("PROJECT_FEATURE_REGISTER.md"), "ID");
   if (rows.length === 0) errors.push("PROJECT_FEATURE_REGISTER.md has no feature rows");
   const ids = new Set();
-  const required = ["Module", "Feature", "FE", "BE", "DB", "SEC", "TEST", "DEPLOY", "Evidence", "Remaining", "Deps", "Verified"];
+  const required = ["Scope", "Module", "Feature", "FE", "BE", "DB", "SEC", "TEST", "DEPLOY", "Evidence", "Remaining", "Deps", "Verified"];
   for (const row of rows) {
     if (ids.has(row.ID)) errors.push(`duplicate feature ID ${row.ID}`);
     ids.add(row.ID);
@@ -233,11 +233,20 @@ function report() {
   const layers = ["FE", "BE", "DB", "SEC"];
   const full = rows.filter((r) => layers.every((k) => r[k] === "N/A" || done(r, k)));
   const fullVerified = full.filter((r) => RANK[r.TEST] >= RANK.TESTED_LOCAL);
-  const ppms = rows.filter((r) => r.DEPLOY !== "DEPLOYED");
   console.log(`
 Features with every applicable layer IMPLEMENTED: ${pct(full.length, rows.length)}`);
   console.log(`...of which verified locally: ${pct(fullVerified.length, rows.length)}; verified on staging: ${pct(full.filter((r) => RANK[r.TEST] >= RANK.TESTED_STAGING).length, rows.length)}`);
-  console.log(`PPMS-only features (not already live): ${ppms.length}; deployed: 0`);
+  for (const scope of ["PRODUCTION-LIVE", "PPMS-UNDEPLOYED"]) {
+    const group = rows.filter((r) => r.Scope === scope);
+    if (group.length === 0) continue;
+    const impl = group.filter((r) => layers.every((k) => r[k] === "N/A" || done(r, k)));
+    const ver = group.filter((r) => RANK[r.TEST] >= RANK.TESTED_LOCAL);
+    const stg = group.filter((r) => RANK[r.TEST] >= RANK.TESTED_STAGING);
+    const dep = group.filter((r) => r.DEPLOY === "DEPLOYED");
+    const prod = group.filter((r) => r.DEPLOY === "PRODUCTION_READY");
+    console.log(`
+${scope} (${group.length} features): fully implemented ${pct(impl.length, group.length)}; verified locally ${pct(ver.length, group.length)}; verified on staging ${pct(stg.length, group.length)}; production-ready ${pct(prod.length, group.length)}; deployed ${pct(dep.length, group.length)}`);
+  }
   const byStatus = {};
   for (const r of rows) byStatus[r.TEST] = (byStatus[r.TEST] ?? 0) + 1;
   console.log("\nFeatures by Testing status: " + Object.entries(byStatus).map(([k, v]) => `${k}=${v}`).join(", "));

@@ -21,6 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run docs:validate
       - run: npm run build
+      - run: npm run test:network
         env:
           AUTH_SESSION_SECRET: ci-placeholder-session-secret-32chars
           MFA_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
