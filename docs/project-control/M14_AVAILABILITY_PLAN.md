@@ -71,7 +71,7 @@ Psychologist: full access to own configuration. Patient, anonymous, other roles:
 |---|---|---|
 | S1 (DONE at `ddb912b`) | Migration `0008` + down + `migrate-local` + schema verification (new constraints and index required, constraints must be validated, not `NOT VALID`) | PGlite and disposable PostgreSQL migrate; down tested; verification fails when a constraint or the index is missing; `DATABASE_STATUS.md` updated |
 | S2 | `availability-admin.ts`, validation, audit actions, impact preview - **DONE at `6f70b2d`** | 17 tests incl. authorization matrix, isolation, boundaries, staleness, audit rollback, type integrity |
-| S3 | Psychologist UI and Server Actions, nav link | tests plus live local browser check |
+| S3 | Psychologist UI and Server Actions, nav link - **DONE at `aae6d8f`** | 15 form-layer tests, 14 browser checks, screenshots in `evidence/m14-s3/` |
 | S4 | Patient UX additions | tests plus live local booking check |
 | S5 | Real-PostgreSQL concurrency tests on a disposable cluster | recorded results |
 | S6 | Full quality gates (tests, tsc, eslint, build, docs audit/validate/report), register/status/changelog/security updates, final commit | gate results with exact SHA |
@@ -82,6 +82,12 @@ Psychologist: full access to own configuration. Patient, anonymous, other roles:
 - Conflict detection compares each active appointment's stored range with the proposed working windows (introduced conflicts only) and, for type changes, stored length, buffers and active flag. A pending reschedule proposal's proposed range is not considered.
 - No per-user rate limit on configuration writes yet (low risk: authenticated single psychologist); candidate for S3.
 - A booking-versus-configuration race is tested serialised on PGlite's one connection; real concurrent connections are stage S5.
+
+### 4.2 S3 review notes
+- **Pending reschedule proposals (reviewed against the code):** `acceptRescheduleAppointment` re-validates the proposed slot against the *current* configuration when the psychologist accepts it, so a proposal that no longer fits fails safely at acceptance with the standard "time no longer available" message; before S3 the psychologist was simply not warned. S3 closes that gap: the conflict computation now also checks each pending proposal's proposed range and reports `PROPOSED_TIME_OUTSIDE_WORKING_WINDOWS`, requiring acknowledgement. The proposal itself is never modified.
+- **Rate limiting (assessed against the existing architecture):** the identity context already carries a limiter (`ctx.rateLimit.consume(key, max, windowMs)`) that is in-memory outside production and the fail-closed Upstash store in production builds; lifecycle and booking already use per-user and per-IP keys. S3 reuses it unchanged: 60 writes and 120 previews per 15 minutes, each per user and per IP, consumed after authorization so refused callers cannot exhaust a legitimate user's budget. Trade-off: the per-IP key can throttle several users behind one office address.
+- **Optimistic concurrency:** each weekly-hours row, the booking-rules row and each appointment type expose their `updated_at` as a revision; the form carries it as `expectedRevision`; a mismatch under the calendar lock returns the fixed "changed elsewhere" message. Double submission is covered by the same mechanism (the second submit carries a stale revision) and by duplicate-entry checks for exceptions and type names.
+- **Known limits:** a booking racing a configuration change on two real connections is untested (S5); the first five browser checks preceded a UI fix and were not repeated; no screen-reader pass.
 
 ## 5. Dependencies
 Features AUTH-001, AUTH-012, APPT-002, APPT-003, APPT-004; decisions DEC-001, DEC-007, DEC-011; tooling `migrate-local`, `docs-governance`; a local PostgreSQL for S5. No external service.

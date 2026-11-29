@@ -23,7 +23,18 @@ in the repository are from the existing website. Inventory taken from `src/app/*
 `/psychologist/practice` (dashboard), `/patients`, `/settings`, `/appointments[/id]` call `requireAuthorizedPracticeSession()`; `/patient/*` pages validate the patient session.
 Edge middleware (`src/middleware.ts`) only checks cookie presence and redirects to login; it is not the authorization layer.
 
-## Service layer added by M14 S2 (no HTTP endpoint or Server Action yet; those arrive in S3)
+## Server Actions added by M14 S3 (`src/app/psychologist/practice/availability/actions.ts`)
+| Action | Operation | Authorization | Validation and limits | Test status |
+|---|---|---|---|---|
+| `saveWeeklyHoursAction` | weekly hours and breaks for one weekday | practice session gate, then the service re-authorizes; psychologist = session principal | zod; `expectedRevision` (stale refused); rate limit 60 writes / 15 min per user and per IP | TESTED_LOCAL |
+| `addAvailabilityExceptionAction` | closure, custom hours, time off | same | zod; date range and count limits; duplicate refused | TESTED_LOCAL |
+| `removeAvailabilityExceptionAction` | remove an exception (scoped to the caller) | same | zod uuid; not found for other users' ids | TESTED_LOCAL |
+| `saveBookingRulesAction` | granularity, notice, window, cancellation notice | same | zod; `expectedRevision` | TESTED_LOCAL |
+| `saveAppointmentTypeAction` | create or edit a type (length, buffers) | same | zod; `expectedRevision` for edits; duplicate name refused; acknowledgement when bookings are affected | TESTED_LOCAL |
+| `setAppointmentTypeActiveAction` | activate or deactivate a type | same | zod; `expectedRevision`; acknowledgement when bookings exist | TESTED_LOCAL |
+Every action accepts `intent=preview` (impact check, 120 previews / 15 min) or `intent=save`; the browser only receives fixed messages and conflict lists of appointment reference, time, status and kind (no patient data).
+
+## Service layer added by M14 S2 (used by the actions above)
 `src/lib/appointments/availability-admin.ts`: `getAvailabilityConfig`, `saveWeeklyHours`, `addAvailabilityException`, `removeAvailabilityException`, `saveBookingRules`, `saveAppointmentType`, `setAppointmentTypeActive`, `previewAvailabilityImpact`. Authorization: psychologist session principal required (authorized inside the service). Validation: zod (`availability-admin-schemas.ts`). Status: TESTED_LOCAL (17 tests).
 
 ## Gaps
