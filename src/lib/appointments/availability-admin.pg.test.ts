@@ -153,7 +153,7 @@ describe("M14 S5 availability service on real PostgreSQL connections", { skip: !
   const exceptionCount = async (p: Practice) =>
     (await admin`select count(*)::int as n from availability_exceptions where psychologist_user_id = ${p.userId}`)[0].n as number;
 
-  it("a booking racing a full-day closure never ends up inside the closed day (8 independent rounds, two real connections)", async () => {
+  it("[TC-AVL-001] a booking racing a full-day closure never ends up inside the closed day (8 independent rounds, two real connections)", async () => {
     const outcomes = { bookingWon: 0, closureWon: 0 };
     for (let round = 0; round < 8; round += 1) {
       const p = await newPractice();
@@ -183,7 +183,7 @@ describe("M14 S5 availability service on real PostgreSQL connections", { skip: !
     assert.equal(outcomes.bookingWon + outcomes.closureWon, 8);
   });
 
-  it("two tabs saving the same hours with the same revision at the same time: exactly one wins, the other is told it is stale", async () => {
+  it("[TC-AVL-002] two tabs saving the same hours with the same revision at the same time: exactly one wins, the other is told it is stale", async () => {
     const p = await newPractice();
     const cfg = await getAvailabilityConfig(ctxA, p.principal);
     assert.equal(cfg.ok, true);
@@ -200,7 +200,7 @@ describe("M14 S5 availability service on real PostgreSQL connections", { skip: !
     assert.equal(String(row.closes_local).slice(0, 5), a.ok ? "12:00" : "16:00", "the stored value is the winner's");
   });
 
-  it("concurrent identical closures create exactly one row; the other request is a duplicate", async () => {
+  it("[TC-AVL-003] concurrent identical closures create exactly one row; the other request is a duplicate", async () => {
     const p = await newPractice();
     const [a, b] = await Promise.all([
       addAvailabilityException(ctxA, { principal: p.principal, exception: closure("2026-08-20"), ipAddress: "198.51.100.31" }),
@@ -212,7 +212,7 @@ describe("M14 S5 availability service on real PostgreSQL connections", { skip: !
     assert.equal(await exceptionCount(p), 1);
   });
 
-  it("configuration writes and bookings really take the same per-psychologist calendar lock (blocked while another connection holds it)", async () => {
+  it("[TC-AVL-004] configuration writes and bookings really take the same per-psychologist calendar lock (blocked while another connection holds it)", async () => {
     const p = await newPractice();
     const other = await newPractice();
     const rules = { slotGranularityMinutes: 15, minimumNoticeMinutes: 0, maximumAdvanceDays: 14, cancellationMinimumNoticeMinutes: 0 };
@@ -249,7 +249,7 @@ describe("M14 S5 availability service on real PostgreSQL connections", { skip: !
     assert.equal(booked.ok, true);
   });
 
-  it("a failed audit write rolls the whole configuration change back on real PostgreSQL", async () => {
+  it("[TC-AVL-005] a failed audit write rolls the whole configuration change back on real PostgreSQL", async () => {
     const p = await newPractice();
     const before = JSON.stringify(await admin`select slot_granularity_minutes, maximum_advance_days from practice_appointment_settings where psychologist_user_id = ${p.userId}`);
     await admin.unsafe(`
@@ -277,7 +277,7 @@ describe("M14 S5 availability service on real PostgreSQL connections", { skip: !
     assert.ok(rows.some((row) => row.actorUserId === p.userId), "the audit row is committed together with the change");
   });
 
-  it("a preview taken before a concurrent booking is refused as stale at save time, and the booking is untouched", async () => {
+  it("[TC-AVL-006] a preview taken before a concurrent booking is refused as stale at save time, and the booking is untouched", async () => {
     const p = await newPractice();
     const first = await book(ctxA, p, at(17, 10));
     assert.equal(first.ok, true);
@@ -302,7 +302,7 @@ describe("M14 S5 availability service on real PostgreSQL connections", { skip: !
     assert.ok(rows.every((row) => row.status === "PENDING" && row.version === 1), "no appointment was modified");
   });
 
-  it("the settings table is reachable only through the service for these writes (sanity: stored revisions advance)", async () => {
+  it("[TC-AVL-007] the settings table is reachable only through the service for these writes (sanity: stored revisions advance)", async () => {
     const p = await newPractice();
     const [before] = await ctxA.db.select().from(practiceAppointmentSettings).where(eq(practiceAppointmentSettings.psychologistUserId, p.userId));
     world.advanceMs(5_000);

@@ -11,6 +11,7 @@
     "db:migrate": "tsx scripts/migrate-identity.ts",
     "db:migrate:local": "tsx scripts/migrate-local.ts",
     "db:provision": "tsx scripts/provision-identity-user.ts",
+    "qa:validate": "node scripts/qa-catalogue.mjs",
     "qa:seed": "tsx scripts/qa.ts seed",
     "qa:credentials": "tsx scripts/qa.ts credentials",
     "qa:reset": "tsx scripts/qa.ts reset",

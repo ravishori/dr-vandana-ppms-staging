@@ -1,0 +1,42 @@
+# QA test catalogue and test-ID conventions
+
+The catalogue lists test cases by stable ID. It is the single place to see what is planned, what is automated and what was
+actually run, with the exact commit SHA of every executed result. `npm run qa:validate` checks it.
+
+## IDs
+`TC-<AREA>-<nnn>` (three digits, never reused, never renumbered).
+
+| Area | Meaning | File |
+|---|---|---|
+| `AVL` | M14 availability management | `test-cases/availability.md` |
+| `ENQ` | Enquiry and appointment-request modules A and B (design `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md` section 10) | `test-cases/enquiry.md` |
+
+Automated tests carry their ID at the start of the test title, for example `it("[TC-AVL-001] a booking racing ...")`.
+A catalogue row marked `AUTOMATED` must name a test file that contains its ID.
+
+## Row columns
+`ID | Feature | Scenario | Persona | Type | Automation | Test file | Status | Result | SHA | Date`
+
+- **Type**: FUNCTIONAL, AUTHORIZATION, MFA, DATA_PROTECTION, LIFECYCLE, INPUT_SAFETY, NOTIFICATION, DATABASE, CONCURRENCY, BROWSER, BACKUP, RELEASE.
+- **Automation**: `AUTOMATED` (test exists), `PLANNED` (automation intended, nothing written), `MANUAL`.
+- **Status**: `PLANNED` (nothing has been run), `EXECUTED` (run on a recorded commit).
+- **Result / SHA / Date**: `-` while `PLANNED`. Once `EXECUTED`: `PASS` or `FAIL`, an existing commit SHA and an ISO date.
+
+## Rules
+1. A `PLANNED` case never shows a result, SHA or date. A planned case is not a passing case.
+2. `TC-ENQ-*` cases describe functionality that does **not exist yet**. They stay `PLANNED` until the enquiry modules are
+   implemented and the case has really been executed; the validator refuses `EXECUTED` for an ENQ case whose automation is not `AUTOMATED`.
+3. Personas come from `src/lib/testing/personas.ts` (psychologist, staff, administrator, patient, anonymous submitter).
+   Test credentials are generated per run (`src/lib/testing/credentials.ts`); none is committed.
+4. Existing IDs are never changed. New cases take the next free number in their area.
+5. Skipped tests are never recorded as executed. PostgreSQL-dependent cases are executed only with `APPOINTMENT_PG_URL` set to a
+   disposable `ppms_local_*` database.
+
+## PostgreSQL prerequisites for destructive tests
+Files named `*.pg.test.ts` run only when `APPOINTMENT_PG_URL` points to a local disposable PostgreSQL (loopback host,
+non-5432 port, database `ppms_local_<suffix>`) or to the exact GitHub Actions service container. Otherwise they report zero
+tests, which is not a pass. See `src/lib/identity/destructive-test-guard.ts`.
+
+## Local QA accounts
+`npm run qa:seed`, `qa:credentials` and `qa:reset` manage synthetic accounts in a local disposable database. The generated password
+is written only to the git-ignored `.qa-credentials.local.json` and is never printed.
