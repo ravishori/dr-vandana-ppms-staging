@@ -3,11 +3,14 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { availabilityService } from "@/lib/appointments/availability";
+import { requestAppointment } from "@/lib/appointments/booking";
 import {
-  listBookableAppointmentTypes,
-  requestAppointment,
-} from "@/lib/appointments/booking";
+  getBookableSlots,
+  getBookingView,
+  getNextAvailableDays,
+  type BookableSlotsResult,
+  type NextDaysResult,
+} from "@/lib/appointments/patient-booking-view";
 import {
   APPOINTMENT_RATE_LIMITS,
   BOOKING_SAFE_MESSAGES,
@@ -43,7 +46,7 @@ export type BookingActionResult =
         status: "PENDING";
       };
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; code?: string };
 
 async function loadBookableSession() {
   const identity = createAppIdentityContext();
@@ -61,44 +64,47 @@ async function loadBookableSession() {
   return { ok: true as const, ctx: identity.ctx, principal };
 }
 
-export async function loadBookingSlotsAction(input: {
-  appointmentTypePublicId: string;
-  dateLocal: string;
-}): Promise<
-  | {
-      ok: true;
-      date: string;
-      timezone: string;
-      appointmentType: { publicId: string; name: string; durationMinutes: number };
-      slots: { start: string; end: string }[];
-    }
-  | { ok: false; message: string }
-> {
+type BookableLoaded = Extract<Awaited<ReturnType<typeof loadBookableSession>>, { ok: true }>;
+
+async function limitedPrincipal(): Promise<BookableLoaded | { ok: false; message: string }>
+{
   const loaded = await loadBookableSession();
   if (!loaded.ok) {
     return loaded;
   }
   const ip = getClientIpFromHeaders(await headers());
   const limited = await loaded.ctx.rateLimit.consume(
-    `appointment-slots:${loaded.principal.userId}:${ip}`,
-    APPOINTMENT_RATE_LIMITS.mutate.max,
-    APPOINTMENT_RATE_LIMITS.mutate.windowMs,
+    `appointment-browse:${loaded.principal.userId}:${ip}`,
+    APPOINTMENT_RATE_LIMITS.availabilityBrowse.max,
+    APPOINTMENT_RATE_LIMITS.availabilityBrowse.windowMs,
   );
   if (!limited.allowed) {
     return { ok: false, message: BOOKING_SAFE_MESSAGES.rateLimited };
   }
-  const types = await listBookableAppointmentTypes(loaded.ctx, loaded.principal);
-  if (!types.ok) {
-    return { ok: false, message: types.message };
+  return loaded;
+}
+
+/** Slots for one date, with a clear reason when there are none. Informational only: the booking re-checks everything. */
+export async function loadBookingSlotsAction(input: {
+  appointmentTypePublicId: string;
+  dateLocal: string;
+}): Promise<BookableSlotsResult> {
+  const loaded = await limitedPrincipal();
+  if (!loaded.ok) {
+    return { ok: false, code: "LIMITED", message: loaded.message };
   }
-  const result = await availabilityService.getAvailableSlots(loaded.ctx, {
-    appointmentTypePublicId: input.appointmentTypePublicId,
-    dateLocal: input.dateLocal,
-  });
-  if (!result.ok) {
-    return { ok: false, message: result.message };
+  return getBookableSlots(loaded.ctx, loaded.principal, input);
+}
+
+/** The next few dates with at least one bookable time, calculated on the server. */
+export async function loadNextAvailableDaysAction(input: {
+  appointmentTypePublicId: string;
+}): Promise<NextDaysResult> {
+  const loaded = await limitedPrincipal();
+  if (!loaded.ok) {
+    return { ok: false, code: "LIMITED", message: loaded.message };
   }
-  return result;
+  return getNextAvailableDays(loaded.ctx, loaded.principal, { appointmentTypePublicId: input.appointmentTypePublicId });
 }
 
 export async function requestAppointmentAction(input: {
@@ -118,7 +124,7 @@ export async function requestAppointmentAction(input: {
     idempotencyKey: input.idempotencyKey,
   });
   if (!result.ok) {
-    return { ok: false, message: result.message };
+    return { ok: false, message: result.message, code: result.code };
   }
   return {
     ok: true,
@@ -132,19 +138,11 @@ export async function requirePatientBookingSession() {
   if (!loaded.ok) {
     redirect("/patient/login");
   }
-  const types = await listBookableAppointmentTypes(loaded.ctx, loaded.principal);
-  if (!types.ok) {
+  const view = await getBookingView(loaded.ctx, loaded.principal);
+  if (!view.ok) {
     redirect("/patient/login");
   }
-  return {
-    appointmentTypes: types.appointmentTypes,
-    todayLocal: new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(loaded.ctx.now()),
-  };
+  return { view };
 }
 
 export type PatientPortalActionResult =

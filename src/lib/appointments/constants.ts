@@ -236,6 +236,8 @@ export const APPOINTMENT_RATE_LIMITS = {
   mutate: { max: 20, windowMs: 15 * 60 * 1000 },
   lifecycle: { max: 60, windowMs: 15 * 60 * 1000 },
   portal: { max: 60, windowMs: 15 * 60 * 1000 },
+  // Read-only browsing of times and next-available days (patient booking page); separate from the booking-mutation limit.
+  availabilityBrowse: { max: 45, windowMs: 15 * 60 * 1000 },
   availabilityWrite: { max: 60, windowMs: 15 * 60 * 1000 },
   availabilityPreview: { max: 120, windowMs: 15 * 60 * 1000 },
 } as const;
