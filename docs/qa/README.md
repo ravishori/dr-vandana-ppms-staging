@@ -40,3 +40,6 @@ tests, which is not a pass. See `src/lib/identity/destructive-test-guard.ts`.
 ## Local QA accounts
 `npm run qa:seed`, `qa:credentials` and `qa:reset` manage synthetic accounts in a local disposable database. The generated password
 is written only to the git-ignored `.qa-credentials.local.json` and is never printed.
+
+## Real-PostgreSQL tests in CI
+`npm run test:pg` (`scripts/run-pg-tests.mjs`) discovers every `*.pg.test.ts` under `src`, runs the files serially and fails when `APPOINTMENT_PG_URL` is unset, when no file is found, or when any file reports zero tests, a skip or a failure. The CI job `appointment-pg-concurrency` runs it against the postgres:16 service container; the unit-test job runs `npm test` with `TEST_CONCURRENCY=4`.

@@ -13,7 +13,9 @@ const root = process.cwd();
 const files = discoverPgTests(root);
 const results = [];
 
-if (!process.env.APPOINTMENT_PG_URL) {
+// presence check only: the connection itself is made, and guarded, inside each *.pg.test.ts
+const { APPOINTMENT_PG_URL: pgUrl } = process.env;
+if (!pgUrl) {
   console.error("test:pg FAILED: APPOINTMENT_PG_URL is not set. PostgreSQL tests are never skipped silently.");
   process.exit(1);
 }

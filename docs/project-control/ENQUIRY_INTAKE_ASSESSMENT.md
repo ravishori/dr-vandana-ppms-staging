@@ -1,6 +1,6 @@
 # Enquiry, appointment-request and client-intake system (spec v1.0) – assessment and proposed architecture
 
-Status: **Owner decisions recorded 2026-11-30 (DEC-014); detailed design for Modules A and B is in `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md`; still design-only, no implementation authorized.** Baseline: `integration/ppms-phase1` at `447dc0e`. This document is read-only analysis: **no code, schema, dependency, deployment or production change was made.** Method: reading the enquiry, email, contact, privacy, identity and appointment code and data files, plus project-control documents.
+Status: **Owner decisions recorded 2026-11-30 (DEC-014); detailed design for Modules A and B is in `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md`; still design-only, no implementation authorized.** Baseline: `integration/ppms-phase1` at `447dc0e` (historical baseline when written; Stage 1 was implemented from `8bf508f`). This document is read-only analysis: **no code, schema, dependency, deployment or production change was made.** Method: reading the enquiry, email, contact, privacy, identity and appointment code and data files, plus project-control documents.
 
 ## 0. Owner decisions (recorded 2026-11-30, supersedes the questions in section 5)
 1. Build inside the existing PPMS application; DEC-010 stays; a separate, explicitly approved production-promotion strategy is prepared (design doc section 12).
