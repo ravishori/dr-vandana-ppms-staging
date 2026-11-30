@@ -22,7 +22,7 @@ async function main() {
     const report = await verifyPracticeSchema(async (text) => {
       const rows = await sql.unsafe(text);
       return rows as unknown as Record<string, unknown>[];
-    });
+    }, { includeEnquiry: process.env.ENQUIRY_STORAGE_ENABLED === "true" });
     process.stdout.write(`${formatSchemaVerification(report)}\n`);
     process.exit(report.status === "PASS" ? 0 : 1);
   } finally {

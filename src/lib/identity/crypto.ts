@@ -14,7 +14,7 @@ export function generateUuid(): string {
 }
 
 export function generatePublicId(
-  prefix: "PAT" | "PSY" | "ADM" | "STF" | "APT" | "ATY",
+  prefix: "PAT" | "PSY" | "ADM" | "STF" | "APT" | "ATY" | "ENQ" | "REQ",
 ): string {
   const bytes = randomBytes(8);
   let body = "";

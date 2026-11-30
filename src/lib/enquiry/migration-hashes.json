@@ -1,0 +1,18 @@
+{
+  "0001_identity_foundation.down.sql": "012b38863336a0c7f36bec706f34b973c5264a7958ecdc96f3ac4ade420a60d0",
+  "0001_identity_foundation.sql": "8fe6c4703aca276c5167d9f037f085be8821add4ec29bbd19f19dc7cbf3b52c6",
+  "0002_mfa_replay_guard.down.sql": "2b4ca0332630f92a93301209b32e7318ef964eb5489f4f6098fae597da403af1",
+  "0002_mfa_replay_guard.sql": "dc5ac7eea7ed1b3936201dc00067ac11a8f32cc5a53304dcb6885680a360109b",
+  "0003_appointment_engine.down.sql": "2961d703ecbf593cd9dec4b5785935ee446f0306d92696eff93865df10671a43",
+  "0003_appointment_engine.sql": "00e25e4bef4cd5ebfc50b8d47975e00757a70dcfe55e2d1c5339754cf0afb68a",
+  "0004_booking_idempotency.down.sql": "9e6be87b521a34b350bf4b2b4b1b46d2d5767b8f414981bfecbb9e029a13388c",
+  "0004_booking_idempotency.sql": "e3f35ecd0525fe8cdb6989ca79df33b261da4c73aa9dacb7908d6a8fd8f1a7f5",
+  "0005_notification_dispatch.down.sql": "fe65259e45c50452da0694cf7277409372205c4d7754f9e5de78b38fa7ab34ab",
+  "0005_notification_dispatch.sql": "ce9cb6944df31cda95858f3769c7884e6127fece53e67fbe4240723f43c330b2",
+  "0006_otp_delivery_metadata.down.sql": "6819a5258f32b665bc9b1281a3a64931fd799ce0b231fe36f67a222536158c0b",
+  "0006_otp_delivery_metadata.sql": "a4adb451a2b57b3cbe689477d45dc13289da0fb10a681a6c97d46337c7625590",
+  "0007_must_change_password.down.sql": "2cf17d85d3f96aa25dad51acb86cb5b008be25c5a839bedb124a1e76267e42b1",
+  "0007_must_change_password.sql": "a0c8de31c9cd19fea33b21240ef0d82beb6c40427cc4d6e002b77e1578b2954b",
+  "0008_availability_constraints.down.sql": "4cbdfa3661357dcd69de87bc841dc595e6c99bb0feeeb0b4315963bf7b0fcb56",
+  "0008_availability_constraints.sql": "79885c5b3d8c1924558093766586606228a18dbb059669b8bbea8c4b75607996"
+}

@@ -131,6 +131,101 @@ export function evaluateFullDayClosureIndex(definition: string | null | undefine
   return { name: `index-definition:${FULL_DAY_CLOSURE_INDEX}`, status: ok ? "PASS" : "FAIL" };
 }
 
+/**
+ * Migration 0009 (enquiry core). Verified only when requested (`includeEnquiry`), because a database that has not yet
+ * received 0009 is a valid database for code that does not use enquiry storage. Every constraint must exist and be
+ * validated; the two guard triggers and the unique indexes must exist.
+ */
+export const REQUIRED_ENQUIRY_TABLES = ["enquiries", "appointment_requests", "enquiry_activities", "data_key_registry"] as const;
+
+export const REQUIRED_ENQUIRY_CONSTRAINTS = [
+  "data_key_registry_purpose_check",
+  "data_key_registry_version_check",
+  "data_key_registry_retired_check",
+  "data_key_registry_notes_check",
+  "enquiries_status_check",
+  "enquiries_enquiring_for_check",
+  "enquiries_age_group_check",
+  "enquiries_contact_method_check",
+  "enquiries_nature_check",
+  "enquiries_contact_time_check",
+  "enquiries_full_name_ct_format_check",
+  "enquiries_mobile_ct_format_check",
+  "enquiries_email_ct_format_check",
+  "enquiries_message_ct_format_check",
+  "enquiries_public_id_format_check",
+  "enquiries_mobile_bidx_format_check",
+  "enquiries_email_bidx_format_check",
+  "enquiries_idempotency_hash_format_check",
+  "enquiries_key_version_check",
+  "enquiries_email_pair_check",
+  "enquiries_email_method_check",
+  "enquiries_closed_at_check",
+  "enquiries_privacy_version_check",
+  "appointment_requests_status_check",
+  "appointment_requests_enquiring_for_check",
+  "appointment_requests_age_group_check",
+  "appointment_requests_contact_method_check",
+  "appointment_requests_contact_time_check",
+  "appointment_requests_counselling_type_check",
+  "appointment_requests_preferred_time_check",
+  "appointment_requests_previous_check",
+  "appointment_requests_referral_check",
+  "appointment_requests_full_name_ct_format_check",
+  "appointment_requests_mobile_ct_format_check",
+  "appointment_requests_email_ct_format_check",
+  "appointment_requests_guardian_name_ct_format_check",
+  "appointment_requests_relationship_ct_format_check",
+  "appointment_requests_occupation_education_ct_format_check",
+  "appointment_requests_reason_ct_format_check",
+  "appointment_requests_previous_detail_ct_format_check",
+  "appointment_requests_referral_detail_ct_format_check",
+  "appointment_requests_public_id_format_check",
+  "appointment_requests_mobile_bidx_format_check",
+  "appointment_requests_email_bidx_format_check",
+  "appointment_requests_idempotency_hash_format_check",
+  "appointment_requests_key_version_check",
+  "appointment_requests_email_pair_check",
+  "appointment_requests_email_method_check",
+  "appointment_requests_closed_at_check",
+  "appointment_requests_privacy_version_check",
+  "appointment_requests_confirmation_check",
+  "appointment_requests_confirmation_pair_check",
+  "appointment_requests_guardian_check",
+  "appointment_requests_previous_detail_check",
+  "enquiry_activities_one_parent_check",
+  "enquiry_activities_type_check",
+  "enquiry_activities_note_format_check",
+  "enquiry_activities_note_required_check",
+  "enquiry_activities_status_change_check",
+  "enquiry_activities_status_label_check",
+] as const;
+
+export const REQUIRED_ENQUIRY_INDEXES = [
+  "enquiries_public_id_uidx",
+  "enquiries_idempotency_hash_uidx",
+  "appointment_requests_public_id_uidx",
+  "appointment_requests_idempotency_hash_uidx",
+] as const;
+
+export const REQUIRED_ENQUIRY_TRIGGERS = ["appointment_requests_confirmation_guard", "enquiry_activities_no_update"] as const;
+
+export function evaluateEnquiryConstraints(rows: ConstraintCatalogRow[]): SchemaCheck[] {
+  return REQUIRED_ENQUIRY_CONSTRAINTS.flatMap((name): SchemaCheck[] => {
+    const row = rows.find((candidate) => candidate.name === name);
+    const validated =
+      row !== undefined &&
+      row.contype === "c" &&
+      typeof row.definition === "string" &&
+      row.definition.length > 0 &&
+      !/(^|[^a-z])not valid($|[^a-z])/i.test(row.definition);
+    return [
+      { name: `constraint:${name}`, status: row ? "PASS" : "FAIL" },
+      { name: `constraint-validated:${name}`, status: validated ? "PASS" : "FAIL" },
+    ];
+  });
+}
+
 export const REQUIRED_TRIGGERS = ["appointment_history_no_update"] as const;
 
 export const CONSTRAINT_CATALOG_SQL = `
@@ -279,6 +374,7 @@ function constraintRowFrom(row: Record<string, unknown>): ConstraintCatalogRow |
 
 export async function verifyPracticeSchema(
   query: SchemaQueryFn,
+  options: { includeEnquiry?: boolean } = {},
 ): Promise<SchemaVerificationReport> {
   const tables = namesFrom(
     await query(
@@ -313,6 +409,16 @@ export async function verifyPracticeSchema(
     ...checksFor(REQUIRED_INDEXES, indexes, "index"),
     evaluateFullDayClosureIndex(asOptionalString(fullDayIndexRow?.definition)),
     ...checksFor(REQUIRED_TRIGGERS, triggers, "trigger"),
+    ...(options.includeEnquiry
+      ? [
+          ...checksFor(REQUIRED_ENQUIRY_TABLES, tables, "table"),
+          ...evaluateEnquiryConstraints(
+            constraintCatalog.map(constraintRowFrom).filter((row): row is ConstraintCatalogRow => row !== undefined),
+          ),
+          ...checksFor(REQUIRED_ENQUIRY_INDEXES, indexes, "index"),
+          ...checksFor(REQUIRED_ENQUIRY_TRIGGERS, triggers, "trigger"),
+        ]
+      : []),
   ];
   return summarizeSchemaChecks(checks);
 }

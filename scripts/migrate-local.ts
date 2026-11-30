@@ -37,7 +37,7 @@ async function main() {
     const verification = await verifyPracticeSchema(async (text) => {
       const rows = await sql.unsafe(text);
       return rows as unknown as Record<string, unknown>[];
-    });
+    }, { includeEnquiry: true });
     if (verification.status !== "PASS") {
       console.error(formatSchemaVerification(verification));
       process.exit(1);
