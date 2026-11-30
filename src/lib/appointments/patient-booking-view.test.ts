@@ -315,7 +315,7 @@ describe("M14 S4 patient booking view and submission safeguards", () => {
       for (const name of ["loadBookingSlotsAction", "loadNextAvailableDaysAction"]) {
         const start = actions.indexOf(`export async function ${name}(`);
         assert.ok(start > 0, name);
-        assert.match(actions.slice(start, start + 400), /limitedPrincipal\(\)/, name);
+        assert.match(actions.slice(start, start + 500), /loadBookableSession\(\)[\s\S]*withinBrowseBudget\(loaded\)/, name);
       }
       const request = actions.slice(actions.indexOf("export async function requestAppointmentAction("), actions.indexOf("export async function requirePatientBookingSession"));
       assert.match(request, /principal: loaded\.principal/);
@@ -323,7 +323,7 @@ describe("M14 S4 patient booking view and submission safeguards", () => {
       assert.match(request, /requestAppointment\(/);
     });
     it("browsing times and next days has its own read-only rate limit, separate from the booking limit", () => {
-      const start = actions.indexOf("async function limitedPrincipal(");
+      const start = actions.indexOf("async function withinBrowseBudget(");
       const body = actions.slice(start, actions.indexOf("/** Slots for one date"));
       assert.match(body, /appointment-browse:/);
       assert.match(body, /APPOINTMENT_RATE_LIMITS\.availabilityBrowse\.max/);

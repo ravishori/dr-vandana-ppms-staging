@@ -66,22 +66,15 @@ async function loadBookableSession() {
 
 type BookableLoaded = Extract<Awaited<ReturnType<typeof loadBookableSession>>, { ok: true }>;
 
-async function limitedPrincipal(): Promise<BookableLoaded | { ok: false; message: string }>
-{
-  const loaded = await loadBookableSession();
-  if (!loaded.ok) {
-    return loaded;
-  }
+/** Read-only browsing budget (separate from the booking-mutation limit). The caller has already validated the session. */
+async function withinBrowseBudget(loaded: BookableLoaded): Promise<boolean> {
   const ip = getClientIpFromHeaders(await headers());
   const limited = await loaded.ctx.rateLimit.consume(
     `appointment-browse:${loaded.principal.userId}:${ip}`,
     APPOINTMENT_RATE_LIMITS.availabilityBrowse.max,
     APPOINTMENT_RATE_LIMITS.availabilityBrowse.windowMs,
   );
-  if (!limited.allowed) {
-    return { ok: false, message: BOOKING_SAFE_MESSAGES.rateLimited };
-  }
-  return loaded;
+  return limited.allowed;
 }
 
 /** Slots for one date, with a clear reason when there are none. Informational only: the booking re-checks everything. */
@@ -89,9 +82,12 @@ export async function loadBookingSlotsAction(input: {
   appointmentTypePublicId: string;
   dateLocal: string;
 }): Promise<BookableSlotsResult> {
-  const loaded = await limitedPrincipal();
+  const loaded = await loadBookableSession();
   if (!loaded.ok) {
-    return { ok: false, code: "LIMITED", message: loaded.message };
+    return { ok: false, code: "UNAUTHENTICATED", message: loaded.message };
+  }
+  if (!(await withinBrowseBudget(loaded))) {
+    return { ok: false, code: "RATE_LIMITED", message: BOOKING_SAFE_MESSAGES.rateLimited };
   }
   return getBookableSlots(loaded.ctx, loaded.principal, input);
 }
@@ -100,9 +96,12 @@ export async function loadBookingSlotsAction(input: {
 export async function loadNextAvailableDaysAction(input: {
   appointmentTypePublicId: string;
 }): Promise<NextDaysResult> {
-  const loaded = await limitedPrincipal();
+  const loaded = await loadBookableSession();
   if (!loaded.ok) {
-    return { ok: false, code: "LIMITED", message: loaded.message };
+    return { ok: false, code: "UNAUTHENTICATED", message: loaded.message };
+  }
+  if (!(await withinBrowseBudget(loaded))) {
+    return { ok: false, code: "RATE_LIMITED", message: BOOKING_SAFE_MESSAGES.rateLimited };
   }
   return getNextAvailableDays(loaded.ctx, loaded.principal, { appointmentTypePublicId: input.appointmentTypePublicId });
 }
