@@ -1,5 +1,7 @@
 # Project status – Dr. Vandana website and PPMS
 
+**Current, evidence-based status (2026-11-30, covers S2-A and the enquiry programme): `PPMS_CURRENT_DEVELOPMENT_STATUS.md`.** Parts of this page predate S2-A (for example the recorded commit and the migration count) and are superseded there.
+
 Read `README.md` first. This page is a dashboard; evidence lives in the other documents. If it disagrees with the code, the code is right.
 
 ## Identity
