@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS enquiries (
   privacy_notice_version text NOT NULL,
   privacy_ack_at timestamptz NOT NULL,
   key_version smallint NOT NULL,
-  bidx_key_version smallint NOT NULL DEFAULT 1,
+  bidx_key_version smallint NOT NULL,
   idempotency_hash text NOT NULL,
   request_fingerprint text NOT NULL,
   assigned_to_user_id uuid REFERENCES users (id),
@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS appointment_requests (
   privacy_notice_version text NOT NULL,
   privacy_ack_at timestamptz NOT NULL,
   key_version smallint NOT NULL,
-  bidx_key_version smallint NOT NULL DEFAULT 1,
+  bidx_key_version smallint NOT NULL,
   idempotency_hash text NOT NULL,
   request_fingerprint text NOT NULL,
   assigned_to_user_id uuid REFERENCES users (id),
@@ -225,6 +225,9 @@ CREATE INDEX IF NOT EXISTS appointment_requests_delete_after_idx ON appointment_
 CREATE INDEX IF NOT EXISTS enquiry_activities_enquiry_idx ON enquiry_activities (enquiry_id, created_at) WHERE enquiry_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS enquiry_activities_request_idx ON enquiry_activities (appointment_request_id, created_at) WHERE appointment_request_id IS NOT NULL;
 
+-- The guard functions below are SECURITY DEFINER (fixed search path) so the application role needs NO privilege on the
+-- identity tables to write enquiry rows; enquiry_require_user is callable only by them (not by PUBLIC), which also avoids
+-- offering any role an oracle for whether a user id is active.
 -- Shared helper: the user must be ACTIVE and hold an authorised role. The rows are locked FOR SHARE so a concurrent
 -- suspension or role removal cannot commit between this check and the write that depends on it.
 CREATE OR REPLACE FUNCTION enquiry_require_user(p_user uuid, p_roles text[], p_what text)
@@ -261,7 +264,9 @@ BEGIN
     WHEN 'CONTACT_PENDING' THEN p_to IN ('REQUEST_RECEIVED', 'UNDER_REVIEW', 'AVAILABILITY_DISCUSSION', 'CONFIRMED', 'CANCELLED', 'CLOSED')
     WHEN 'AVAILABILITY_DISCUSSION' THEN p_to IN ('REQUEST_RECEIVED', 'UNDER_REVIEW', 'CONTACT_PENDING', 'CONFIRMED', 'CANCELLED', 'CLOSED')
     WHEN 'CONFIRMED' THEN p_to IN ('RESCHEDULED', 'CANCELLED', 'CLOSED')
-    WHEN 'RESCHEDULED' THEN p_to IN ('CONFIRMED', 'AVAILABILITY_DISCUSSION', 'CANCELLED', 'CLOSED')
+    -- RESCHEDULED -> AVAILABILITY_DISCUSSION is deliberately NOT allowed: it would require clearing the confirmation
+    -- fields (losing who confirmed and when). Allowing it is a business decision the owner has not made.
+    WHEN 'RESCHEDULED' THEN p_to IN ('CONFIRMED', 'CANCELLED', 'CLOSED')
     ELSE false
   END;
 END;
@@ -283,6 +288,13 @@ BEGIN
     IF NEW.updated_at < OLD.updated_at THEN
       RAISE EXCEPTION '% updated_at cannot move backwards', TG_TABLE_NAME;
     END IF;
+    -- a blind-index version label may change only together with re-generated indexes (a relabel alone would make every
+    -- lookup under the new key silently miss the row)
+    IF NEW.bidx_key_version IS DISTINCT FROM OLD.bidx_key_version
+       AND (NEW.mobile_bidx IS NOT DISTINCT FROM OLD.mobile_bidx
+            OR (NEW.email_bidx IS NOT NULL AND NEW.email_bidx IS NOT DISTINCT FROM OLD.email_bidx)) THEN
+      RAISE EXCEPTION '% bidx_key_version changes only together with re-generated blind indexes', TG_TABLE_NAME;
+    END IF;
     IF NEW.status IS DISTINCT FROM OLD.status THEN
       IF NOT enquiry_transition_allowed(v_kind, OLD.status, NEW.status) THEN
         RAISE EXCEPTION 'invalid % status change % -> %', v_kind, OLD.status, NEW.status;
@@ -301,7 +313,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public;
 
 CREATE OR REPLACE FUNCTION appointment_requests_confirmation_guard()
 RETURNS trigger AS $$
@@ -315,7 +327,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public;
 
 -- Activities: authorised actor on insert; append-only afterwards.
 CREATE OR REPLACE FUNCTION enquiry_activities_actor_guard()
@@ -327,27 +339,39 @@ BEGIN
   PERFORM enquiry_require_user(NEW.actor_user_id, ARRAY['SUPER_ADMIN', 'PSYCHOLOGIST', 'STAFF'], 'activity recording');
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public;
 
 -- Append-only, with one audited exception: personal note content may be redacted (note_ct and key_version set to NULL and
--- redacted_at set, every other column unchanged) by an active SUPER_ADMIN named in the transaction setting ppms.enquiry_redaction_actor.
--- Every redaction writes an audit_logs row from this trigger, so the exception cannot be used without leaving a record.
--- No retention period or schedule is defined here: when and why to redact is an owner/legal decision.
+-- redacted_at set, every other column unchanged), and only by code running inside enquiry_activity_redact_note.
+-- Authorisation is by DATABASE privilege, not by a claimed identity: the redaction branch applies only when the statement
+-- runs as the table owner (current_user, the SECURITY DEFINER context) while the login session (session_user) is a
+-- different role, i.e. the caller had to hold EXECUTE on the function, which is granted to nobody by this migration.
+-- A session variable carrying a user id proves nothing and is never sufficient: an ordinary role that sets it and
+-- runs UPDATE is still refused. The application-level user named in the request (p_requested_by) is validated as an
+-- active SUPER_ADMIN but is ASSERTED by the caller; the audit row therefore also records the authenticated database
+-- role (session_user) and marks the identity source as application_asserted. Per-person database attestation would
+-- require per-person login roles, which is an owner decision. The table owner and superusers can still bypass this
+-- (see ENQUIRY_ENCRYPTION_ARCHITECTURE.md). No retention period or schedule is defined here.
 CREATE OR REPLACE FUNCTION enquiry_activities_immutable()
 RETURNS trigger AS $$
 DECLARE
+  v_owner name;
   v_actor uuid;
 BEGIN
-  IF TG_OP = 'UPDATE' AND NULLIF(current_setting('ppms.enquiry_redaction_actor', true), '') IS NOT NULL THEN
-    v_actor := current_setting('ppms.enquiry_redaction_actor', true)::uuid;
-    IF OLD.note_ct IS NOT NULL AND NEW.note_ct IS NULL AND NEW.key_version IS NULL AND OLD.redacted_at IS NULL AND NEW.redacted_at IS NOT NULL
+  IF TG_OP = 'UPDATE' THEN
+    SELECT r.rolname INTO v_owner FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.oid = TG_RELID;
+    IF current_user = v_owner AND session_user <> current_user
+       AND OLD.note_ct IS NOT NULL AND NEW.note_ct IS NULL AND NEW.key_version IS NULL
+       AND OLD.redacted_at IS NULL AND NEW.redacted_at IS NOT NULL
        AND (NEW.id, NEW.enquiry_id, NEW.appointment_request_id, NEW.activity_type, NEW.from_status, NEW.to_status, NEW.actor_user_id, NEW.created_at)
            IS NOT DISTINCT FROM
            (OLD.id, OLD.enquiry_id, OLD.appointment_request_id, OLD.activity_type, OLD.from_status, OLD.to_status, OLD.actor_user_id, OLD.created_at) THEN
+      v_actor := NULLIF(current_setting('ppms.enquiry_redaction_actor', true), '')::uuid;
       PERFORM enquiry_require_user(v_actor, ARRAY['SUPER_ADMIN'], 'activity note redaction');
       INSERT INTO audit_logs (id, actor_user_id, action, target_type, target_id, result, metadata, created_at)
       VALUES (gen_random_uuid(), v_actor, 'ENQUIRY_ACTIVITY_NOTE_REDACTED', 'enquiry_activity', OLD.id::text, 'SUCCESS',
-              jsonb_build_object('mechanism', 'redaction'), now());
+              jsonb_build_object('mechanism', 'definer_function', 'db_role', session_user::text, 'identity_source', 'application_asserted'),
+              now());
       RETURN NEW;
     END IF;
   END IF;
@@ -355,12 +379,19 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE OR REPLACE FUNCTION enquiry_activity_redact_note(p_activity uuid, p_actor uuid)
+CREATE OR REPLACE FUNCTION enquiry_activity_redact_note(p_activity uuid, p_requested_by uuid)
 RETURNS void AS $$
+DECLARE
+  v_rows integer;
 BEGIN
-  PERFORM set_config('ppms.enquiry_redaction_actor', p_actor::text, true);
-  UPDATE enquiry_activities SET note_ct = NULL, key_version = NULL, redacted_at = now() WHERE id = p_activity AND note_ct IS NOT NULL;
+  PERFORM set_config('ppms.enquiry_redaction_actor', p_requested_by::text, true);
+  UPDATE enquiry_activities SET note_ct = NULL, key_version = NULL, redacted_at = now()
+  WHERE id = p_activity AND note_ct IS NOT NULL;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
   PERFORM set_config('ppms.enquiry_redaction_actor', '', true);
+  IF v_rows <> 1 THEN
+    RAISE EXCEPTION 'activity not found or already redacted';
+  END IF;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public;
 
@@ -416,3 +447,4 @@ CREATE TRIGGER appointment_requests_no_truncate
 -- retention role and who may run redaction are owner decisions.
 REVOKE TRUNCATE ON enquiries, appointment_requests, enquiry_activities, data_key_registry FROM PUBLIC;
 REVOKE ALL ON FUNCTION enquiry_activity_redact_note(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION enquiry_require_user(uuid, text[], text) FROM PUBLIC;

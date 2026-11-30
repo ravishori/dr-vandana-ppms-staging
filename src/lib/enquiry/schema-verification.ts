@@ -120,9 +120,9 @@ export const ENQUIRY_TRIGGERS: readonly TriggerSpec[] = [
 export const ENQUIRY_FUNCTIONS = [
   { name: "enquiry_require_user", securityDefiner: false },
   { name: "enquiry_transition_allowed", securityDefiner: false },
-  { name: "enquiry_record_guard", securityDefiner: false },
-  { name: "appointment_requests_confirmation_guard", securityDefiner: false },
-  { name: "enquiry_activities_actor_guard", securityDefiner: false },
+  { name: "enquiry_record_guard", securityDefiner: true },
+  { name: "appointment_requests_confirmation_guard", securityDefiner: true },
+  { name: "enquiry_activities_actor_guard", securityDefiner: true },
   { name: "enquiry_activities_immutable", securityDefiner: false },
   { name: "enquiry_forbid_truncate", securityDefiner: false },
   { name: "enquiry_activity_redact_note", securityDefiner: true },
@@ -131,11 +131,27 @@ export const ENQUIRY_FUNCTIONS = [
 const TRIGGER_CATALOG_SQL =
   "SELECT t.tgname AS name, t.tgenabled::text AS enabled, c.relname AS relname, pg_get_triggerdef(t.oid) AS definition FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal";
 const FUNCTION_CATALOG_SQL =
-  "SELECT p.proname AS name, p.prosecdef AS secdef, coalesce(p.proconfig::text, '') AS config FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'";
+  "SELECT p.proname AS name, p.prosecdef AS secdef, coalesce(p.proconfig::text, '') AS config, pg_get_userbyid(p.proowner) AS owner FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'";
+const TABLE_OWNER_SQL =
+  "SELECT c.relname AS name, pg_get_userbyid(c.relowner) AS owner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN ('enquiries', 'appointment_requests', 'enquiry_activities', 'data_key_registry')";
+const COLUMN_CATALOG_SQL =
+  "SELECT table_name AS tbl, column_name AS col, is_nullable AS nullable, column_default AS dflt FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('enquiries', 'appointment_requests', 'enquiry_activities')";
+
+/** Columns that only the corrected 0009 has; a database with the earlier Stage 1 version fails these checks. */
+export const ENQUIRY_REQUIRED_COLUMNS = [
+  ["enquiries", "bidx_key_version"],
+  ["enquiries", "request_fingerprint"],
+  ["appointment_requests", "bidx_key_version"],
+  ["appointment_requests", "request_fingerprint"],
+  ["enquiry_activities", "key_version"],
+  ["enquiry_activities", "redacted_at"],
+] as const;
 const TRUNCATE_PRIVILEGE_SQL =
   "SELECT c.relname AS name, has_table_privilege('public', c.oid, 'TRUNCATE') AS allowed FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN ('enquiries', 'appointment_requests', 'enquiry_activities', 'data_key_registry')";
 const REDACT_PRIVILEGE_SQL =
   "SELECT has_function_privilege('public', 'enquiry_activity_redact_note(uuid, uuid)', 'EXECUTE') AS allowed";
+const HELPER_PRIVILEGE_SQL =
+  "SELECT has_function_privilege('public', 'enquiry_require_user(uuid, text[], text)', 'EXECUTE') AS allowed";
 
 const TRIGGER_DEF = /^create trigger (\S+) (before|after|instead of) (.+?) on (\S+) for each (row|statement) execute (?:function|procedure) ([a-z_.]+)\(\)$/;
 
@@ -200,6 +216,11 @@ export async function verifyEnquirySchema(query: SchemaQueryFn): Promise<SchemaV
   const functions = await query(FUNCTION_CATALOG_SQL);
   const truncateRows = await safe(query, TRUNCATE_PRIVILEGE_SQL);
   const redactRows = await safe(query, REDACT_PRIVILEGE_SQL);
+  const helperRows = await safe(query, HELPER_PRIVILEGE_SQL);
+  const owners = (await safe(query, TABLE_OWNER_SQL)) ?? [];
+  const columns = (await safe(query, COLUMN_CATALOG_SQL)) ?? [];
+  const activitiesOwner = owners.find((row) => row.name === "enquiry_activities")?.owner;
+  const redactFunction = functions.find((row) => row.name === "enquiry_activity_redact_note");
 
   const checks: SchemaCheck[] = [
     ...ENQUIRY_TABLES.map((name): SchemaCheck => ({ name: `table:${name}`, status: tables.has(name) ? "PASS" : "FAIL" })),
@@ -221,10 +242,87 @@ export async function verifyEnquirySchema(query: SchemaQueryFn): Promise<SchemaV
           ? "PASS"
           : "FAIL",
     },
+    // the redaction branch of the append-only trigger applies only when the SECURITY DEFINER function runs as the table
+    // owner, so the function owner and the table owner must be the same role, and all four tables must share it
+    {
+      name: "owner:redaction-function-matches-table-owner",
+      status:
+        typeof activitiesOwner === "string" && redactFunction !== undefined && redactFunction.owner === activitiesOwner && owners.every((row) => row.owner === activitiesOwner)
+          ? "PASS"
+          : "FAIL",
+    },
+    ...ENQUIRY_REQUIRED_COLUMNS.map(([table, column]): SchemaCheck => ({
+      name: `column:${table}.${column}`,
+      status: columns.some((row) => row.tbl === table && row.col === column) ? "PASS" : "FAIL",
+    })),
+    // bidx_key_version must be supplied by the writer from the key actually used; a static default would mislabel rows
+    ...(["enquiries", "appointment_requests"] as const).map((table): SchemaCheck => {
+      const row = columns.find((candidate) => candidate.tbl === table && candidate.col === "bidx_key_version");
+      return {
+        name: `column-no-default:${table}.bidx_key_version`,
+        status: row !== undefined && row.dflt === null && row.nullable === "NO" ? "PASS" : "FAIL",
+      };
+    }),
+    {
+      name: "privilege:public-cannot-execute-guard-helper",
+      status: helperRows !== null && helperRows.length === 1 && helperRows[0].allowed === false ? "PASS" : "FAIL",
+    },
     {
       name: "privilege:public-cannot-execute-redaction",
       status: redactRows !== null && redactRows.length === 1 && redactRows[0].allowed === false ? "PASS" : "FAIL",
     },
   ];
+  return summarizeSchemaChecks(checks);
+}
+
+/**
+ * Least-privilege check of the database role the APPLICATION connects with. Read-only. It cannot make the application use
+ * that role; it lets the operator prove the role they chose is not the table owner, cannot disable triggers or truncate,
+ * cannot update or delete activities, and cannot run the redaction function.
+ *
+ * Allowed privileges: enquiry_activities SELECT and INSERT only; enquiries, appointment_requests and data_key_registry
+ * SELECT, INSERT and UPDATE (status changes need UPDATE). Everything else (DELETE, TRUNCATE, REFERENCES, TRIGGER) is excess.
+ * A superuser or the table owner can always bypass triggers; that is a trust boundary, which is why they are refused here.
+ */
+const ALLOWED_PRIVILEGES: Record<string, readonly string[]> = {
+  enquiries: ["SELECT", "INSERT", "UPDATE"],
+  appointment_requests: ["SELECT", "INSERT", "UPDATE"],
+  enquiry_activities: ["SELECT", "INSERT"],
+  data_key_registry: ["SELECT", "INSERT", "UPDATE"],
+};
+const ALL_PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"] as const;
+
+export async function verifyEnquiryApplicationRole(query: SchemaQueryFn, role: string): Promise<SchemaVerificationReport> {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(role)) {
+    return summarizeSchemaChecks([{ name: "role:name-is-a-plain-lowercase-identifier", status: "FAIL" }]);
+  }
+  const roleRows = await safe(query, `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = '${role}'`);
+  const exists = roleRows !== null && roleRows.length === 1;
+  const owners = (await safe(query, TABLE_OWNER_SQL)) ?? [];
+  const functionOwner = (await safe(query, FUNCTION_CATALOG_SQL))?.find((row) => row.name === "enquiry_activity_redact_note")?.owner;
+  const ownerNames = new Set<string>([...owners.map((row) => String(row.owner)), ...(typeof functionOwner === "string" ? [functionOwner] : [])]);
+  const checks: SchemaCheck[] = [
+    { name: "role:exists", status: exists ? "PASS" : "FAIL" },
+    { name: "role:not-superuser", status: exists && roleRows![0].rolsuper === false ? "PASS" : "FAIL" },
+    { name: "role:not-bypassrls", status: exists && roleRows![0].rolbypassrls === false ? "PASS" : "FAIL" },
+    { name: "role:tables-exist", status: owners.length === Object.keys(ALLOWED_PRIVILEGES).length ? "PASS" : "FAIL" },
+    { name: "role:not-owner-of-enquiry-objects", status: exists && owners.length > 0 && !ownerNames.has(role) ? "PASS" : "FAIL" },
+  ];
+  for (const owner of ownerNames) {
+    const member = await safe(query, `SELECT pg_has_role('${role}', '${owner.replace(/[^a-zA-Z0-9_]/g, "")}', 'MEMBER') AS member`);
+    checks.push({ name: `role:not-member-of-owner:${owner}`, status: exists && member !== null && member[0]?.member === false ? "PASS" : "FAIL" });
+  }
+  for (const [table, allowed] of Object.entries(ALLOWED_PRIVILEGES)) {
+    const rows = await safe(
+      query,
+      `SELECT ${ALL_PRIVILEGES.map((p) => `has_table_privilege('${role}', 'public.${table}', '${p}') AS "${p}"`).join(", ")}`,
+    );
+    for (const privilege of ALL_PRIVILEGES) {
+      if (allowed.includes(privilege)) continue;
+      checks.push({ name: `role:no-${privilege.toLowerCase()}:${table}`, status: exists && rows !== null && rows[0]?.[privilege] === false ? "PASS" : "FAIL" });
+    }
+  }
+  const redact = await safe(query, `SELECT has_function_privilege('${role}', 'public.enquiry_activity_redact_note(uuid, uuid)', 'EXECUTE') AS allowed`);
+  checks.push({ name: "role:cannot-execute-redaction", status: exists && redact !== null && redact[0]?.allowed === false ? "PASS" : "FAIL" });
   return summarizeSchemaChecks(checks);
 }

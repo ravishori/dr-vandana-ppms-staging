@@ -44,8 +44,23 @@ function parse(file) {
   return rows;
 }
 
+function isShallowRepository() {
+  try {
+    return execFileSync("git", ["rev-parse", "--is-shallow-repository"], { encoding: "utf8" }).trim() === "true";
+  } catch {
+    return false;
+  }
+}
+
 const errors = [];
 const seen = new Set();
+// Recorded commit SHAs are only meaningful against full history. A shallow clone cannot prove them, so validation fails
+// loudly (it never skips): CI must fetch full history (actions/checkout with fetch-depth: 0).
+if (isShallowRepository()) {
+  console.error("qa:validate FAILED: this is a shallow Git clone, so the recorded commit SHAs cannot be verified.");
+  console.error("Fetch the full history (git fetch --unshallow, or actions/checkout with fetch-depth: 0) and run again.");
+  process.exit(1);
+}
 let total = 0;
 let executed = 0;
 if (!existsSync(casesDir)) errors.push("docs/qa/test-cases is missing");

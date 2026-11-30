@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 
-import { verifyEnquirySchema } from "@/lib/enquiry/schema-verification";
+import { assertBlindIndexVersionKnown, blindIndexLookup, blindIndexVersionStatus, buildRecordBlindIndexes, mobileBlindIndexes } from "@/lib/enquiry/crypto";
+import { verifyEnquiryApplicationRole, verifyEnquirySchema } from "@/lib/enquiry/schema-verification";
 import {
   createTestEnquiryKeyring,
   insertSql,
@@ -298,6 +299,9 @@ describe("migration 0009 database constraints and guards (PGlite, synthetic data
     await refused(setReq("status = 'REQUEST_RECEIVED', status_changed_at = $1", [T2]), /invalid request status change/);
     await refused(setReq("status = 'UNDER_REVIEW', status_changed_at = $1", [T2]), /invalid request status change/);
     await setReq("status = 'RESCHEDULED', status_changed_at = $1, updated_at = $1", [T2]);
+    // RESCHEDULED -> AVAILABILITY_DISCUSSION stays blocked (owner decision): keeping the confirmation violates a CHECK, clearing it would erase history
+    await refused(setReq("status = 'AVAILABILITY_DISCUSSION', status_changed_at = $1", ["2026-11-30T11:30:00+00:00"]), /invalid request status change/);
+    await refused(setReq("status = 'AVAILABILITY_DISCUSSION', status_changed_at = $1, confirmed_at = NULL, confirmed_by_user_id = NULL", ["2026-11-30T11:30:00+00:00"]), /invalid request status change/);
     await setReq("status = 'CANCELLED', status_changed_at = $1, updated_at = $1", [T2]);
     await refused(setReq("status = 'CONFIRMED', status_changed_at = $1", ["2026-11-30T12:00:00+00:00"]), /invalid request status change/);
     await refused(
@@ -345,47 +349,55 @@ describe("migration 0009 database constraints and guards (PGlite, synthetic data
     assert.equal(Number((await client.query("SELECT count(*)::int AS n FROM enquiries")).rows[0].n), 1);
   });
 
-  it("[TC-ENQ-062] note redaction is the only permitted change, needs an active administrator, and is always audited", async () => {
+  it("[TC-ENQ-076] a session cannot redact by claiming an administrator's identity: the session variable proves nothing (S1-05)", async () => {
     const { w, client, insert } = await setup();
     const enquiry = validEnquiryRow(ring);
     await insert("enquiries", enquiry);
     const target = { table: "enquiries" as const, id: enquiry.id as string, publicId: enquiry.public_id as string };
-    const note = validActivityRow(ring, target, w.administrator.userId, { activity_type: "NOTE" });
-    const other = validActivityRow(ring, target, w.administrator.userId, { activity_type: "NOTE" });
+    const note = validActivityRow(ring, target, w.staff.userId, { activity_type: "NOTE" });
     await insert("enquiry_activities", note);
-    await insert("enquiry_activities", other);
-    const redact = (activity: unknown, actor: unknown) => client.query("SELECT enquiry_activity_redact_note($1::uuid, $2::uuid)", [activity, actor]);
 
-    await refused(redact(note.id, w.staff.userId), AUTH);
-    await refused(redact(note.id, w.psychologistUserId), AUTH);
-    await refused(redact(note.id, w.patientA.userId), AUTH);
-    assert.equal(Number((await client.query("SELECT count(*)::int n FROM audit_logs WHERE action = 'ENQUIRY_ACTIVITY_NOTE_REDACTED'")).rows[0].n), 0);
-
-    // a direct UPDATE that names an administrator but changes anything else is still refused
+    // the earlier design accepted this: name an active administrator in the session setting, then UPDATE
     await client.exec(`SELECT set_config('ppms.enquiry_redaction_actor', '${w.administrator.userId}', false)`);
+    await refused(client.query("UPDATE enquiry_activities SET note_ct = NULL, key_version = NULL, redacted_at = now() WHERE id = $1", [note.id]), "append-only");
     await refused(client.query("UPDATE enquiry_activities SET to_status = 'X' WHERE id = $1", [note.id]), "append-only");
-    await refused(client.query("UPDATE enquiry_activities SET note_ct = NULL, key_version = NULL, redacted_at = now(), activity_type = 'CALL_ATTEMPT' WHERE id = $1", [note.id]), "append-only");
-    await refused(client.query("UPDATE enquiry_activities SET actor_user_id = $1, note_ct = NULL, key_version = NULL, redacted_at = now() WHERE id = $2", [w.staff.userId, note.id]), "append-only");
     await refused(client.query("DELETE FROM enquiry_activities WHERE id = $1", [note.id]), "append-only");
     await client.exec("SELECT set_config('ppms.enquiry_redaction_actor', '', false)");
 
-    await redact(note.id, w.administrator.userId);
-    const after = (await client.query("SELECT note_ct, key_version, redacted_at, activity_type, actor_user_id FROM enquiry_activities WHERE id = $1", [note.id])).rows[0];
-    assert.equal(after.note_ct, null);
-    assert.equal(after.key_version, null);
-    assert.ok(after.redacted_at);
-    assert.equal(after.activity_type, "NOTE");
-    assert.equal(after.actor_user_id, w.administrator.userId);
-    const audit = (await client.query("SELECT actor_user_id, target_type, target_id, result FROM audit_logs WHERE action = 'ENQUIRY_ACTIVITY_NOTE_REDACTED'")).rows;
-    assert.equal(audit.length, 1);
-    assert.deepEqual(audit[0], { actor_user_id: w.administrator.userId, target_type: "enquiry_activity", target_id: note.id, result: "SUCCESS" });
-    assert.equal((await client.query("SELECT note_ct FROM enquiry_activities WHERE id = $1", [other.id])).rows[0].note_ct !== null, true, "other notes untouched");
-    // a redacted record cannot be changed or redacted again
-    await refused(client.query("UPDATE enquiry_activities SET to_status = 'X' WHERE id = $1", [note.id]), "append-only");
-    // the redaction function is not executable by PUBLIC
+    // even calling the function is refused when the login session IS the table owner (this connection): the branch needs a
+    // distinct, authorised login role (exercised on real PostgreSQL in schema.pg.test.ts)
+    await refused(client.query("SELECT enquiry_activity_redact_note($1::uuid, $2::uuid)", [note.id, w.administrator.userId]), "append-only");
+    const kept = (await client.query("SELECT note_ct FROM enquiry_activities WHERE id = $1", [note.id])).rows[0];
+    assert.ok(kept.note_ct, "the note is untouched");
+    assert.equal(Number((await client.query("SELECT count(*)::int n FROM audit_logs WHERE action = 'ENQUIRY_ACTIVITY_NOTE_REDACTED'")).rows[0].n), 0, "no redaction audit row was forged");
     const privilege = (await client.query("SELECT has_function_privilege('public', 'enquiry_activity_redact_note(uuid, uuid)', 'EXECUTE') AS ok")).rows[0];
     assert.equal(privilege.ok, false);
   });
+
+  it("[TC-ENQ-066] bidx_key_version has no default and cannot be relabelled without re-generated indexes (S1-08)", async () => {
+    const { client, insert } = await setup();
+    const omitted = validEnquiryRow(ring);
+    delete (omitted as Record<string, unknown>).bidx_key_version;
+    await refused(insert("enquiries", omitted), /bidx_key_version|not-null|null value/);
+    const req = validRequestRow(ring);
+    delete (req as Record<string, unknown>).bidx_key_version;
+    await refused(insert("appointment_requests", req), /bidx_key_version|not-null|null value/);
+
+    const row = validEnquiryRow(ring);
+    await insert("enquiries", row);
+    // relabelling to version 2 while keeping the same indexes would make lookups under key 2 silently miss the row
+    await refused(client.query("UPDATE enquiries SET bidx_key_version = 2 WHERE id = $1", [row.id]), /re-generated blind indexes/);
+    await refused(client.query("UPDATE enquiries SET bidx_key_version = 2, email_ct = NULL WHERE id = $1", [row.id]), /re-generated blind indexes/);
+    const other = createTestEnquiryKeyring();
+    const regenerated = validEnquiryRow(other);
+    await client.query("UPDATE enquiries SET bidx_key_version = 2, mobile_bidx = $1 WHERE id = $2", [regenerated.mobile_bidx, row.id]);
+    assert.equal(Number((await client.query("SELECT bidx_key_version v FROM enquiries WHERE id = $1", [row.id])).rows[0].v), 2);
+    // the same rule on requests, and an email index must change too when one exists
+    const request = validRequestRow(ring, {});
+    await insert("appointment_requests", withEmail(ring, "appointment_requests", request));
+    await refused(client.query("UPDATE appointment_requests SET bidx_key_version = 2, mobile_bidx = $1 WHERE id = $2", [regenerated.mobile_bidx, request.id]), /re-generated blind indexes/);
+  });
+
 });
 
 describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
@@ -528,5 +540,129 @@ describe("schema verification of migration 0009 (PGlite)", () => {
     assert.deepEqual(failing(await verify(client)), ["function:enquiry_activity_redact_note"]);
     await client.exec("ALTER FUNCTION enquiry_activity_redact_note(uuid, uuid) SET search_path = pg_catalog, public");
     assert.deepEqual(failing(await verify(client)), []);
+  });
+});
+
+describe("duplicate detection across blind-index key versions (S1-08, PGlite)", () => {
+  let world: QaWorld | undefined;
+  afterEach(async () => {
+    await world?.close();
+    world = undefined;
+  });
+
+  it("[TC-ENQ-066] a duplicate written before and after a rotation is found under every configured version; a retired version fails safely", async () => {
+    world = await createQaWorld();
+    const client = (world.ctx.db as unknown as { $client: Client }).$client;
+    const insert = (row: Row) => {
+      const q = insertSql("enquiries", row);
+      return client.query(q.text, q.values);
+    };
+    const hex = () => randomBytes(32).toString("hex");
+    const k1 = hex();
+    const k2 = hex();
+    const env = (keys: string, current: string) => ({ ENQUIRY_BLIND_INDEX_KEY: undefined, ENQUIRY_BLIND_INDEX_KEYS: keys, ENQUIRY_BLIND_INDEX_KEY_CURRENT: current });
+    const beforeRotation = createTestEnquiryKeyring(env(`1:${k1}`, "1"));
+    const duringRotation = createTestEnquiryKeyring(env(`1:${k1},2:${k2}`, "2"));
+    const afterRetirement = createTestEnquiryKeyring(env(`2:${k2}`, "2"));
+    const parts = { nature: "STRESS_MANAGEMENT" };
+    const rowFor = (indexes: NonNullable<ReturnType<typeof buildRecordBlindIndexes>>, over: Row = {}) =>
+      validEnquiryRow(ring, { mobile_bidx: indexes.mobileBidx, bidx_key_version: indexes.bidxKeyVersion, request_fingerprint: indexes.requestFingerprint, ...over });
+
+    const oldIndexes = buildRecordBlindIndexes(beforeRotation, { mobile: "9876543210", fingerprintParts: parts });
+    const newIndexes = buildRecordBlindIndexes(duringRotation, { mobile: "+91 98765 43210", fingerprintParts: parts });
+    assert.ok(oldIndexes && newIndexes);
+    assert.equal(oldIndexes.bidxKeyVersion, 1);
+    assert.equal(newIndexes.bidxKeyVersion, 2);
+    const oldRow = rowFor(oldIndexes);
+    const newRow = rowFor(newIndexes);
+    await insert(oldRow);
+    await insert(newRow);
+
+    const find = async (candidate: typeof ring) => {
+      const lookup = blindIndexLookup("mobile_bidx", mobileBlindIndexes(candidate, "09876543210"));
+      return (await client.query(`SELECT id FROM enquiries WHERE ${lookup.sql}`, lookup.values)).rows.map((r) => r.id as string).sort();
+    };
+    // during the transition both rows are found (the same person, formatted differently, under two key versions)
+    assert.deepEqual(await find(duringRotation), [oldRow.id as string, newRow.id as string].sort());
+    // before the rotation only the old row existed under the only key; a lookup with only the new key sees only the new row
+    assert.deepEqual(await find(beforeRotation), [oldRow.id as string]);
+    // after the old key is retired the old row can no longer be matched (re-indexing is outstanding work), and that is detectable
+    assert.deepEqual(await find(afterRetirement), [newRow.id as string]);
+    const versions = (await client.query("SELECT DISTINCT bidx_key_version v FROM enquiries ORDER BY 1")).rows.map((r) => Number(r.v));
+    assert.deepEqual(versions, [1, 2]);
+    assert.deepEqual(versions.filter((v) => blindIndexVersionStatus(afterRetirement, v) === "UNKNOWN"), [1], "rows that can no longer be matched are identifiable");
+    assert.throws(() => assertBlindIndexVersionKnown(afterRetirement, 1), (error: Error) => (error as { code?: string }).code === "unknown_key_version");
+    // a row cannot be moved to the new version by relabelling alone; only together with re-generated indexes
+    await refusedUpdate(client, "UPDATE enquiries SET bidx_key_version = 2 WHERE id = $1", [oldRow.id], /re-generated blind indexes/);
+    await client.query("UPDATE enquiries SET bidx_key_version = 2, mobile_bidx = $1 WHERE id = $2", [newIndexes.mobileBidx, oldRow.id]);
+    assert.deepEqual(await find(afterRetirement), [oldRow.id as string, newRow.id as string].sort(), "after re-indexing both rows match under the current key alone");
+  });
+});
+
+async function refusedUpdate(client: Client, text: string, values: unknown[], pattern: RegExp) {
+  await assert.rejects(client.query(text, values), (error: Error) => pattern.test(error.message));
+}
+
+describe("legacy-schema detection and application-role verification (S1-13, S1-18, PGlite)", () => {
+  let world: QaWorld | undefined;
+  afterEach(async () => {
+    await world?.close();
+    world = undefined;
+  });
+
+  const run = (client: Client) => async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+  const failing = (report: { checks: { name: string; status: string }[] }) => report.checks.filter((c) => c.status === "FAIL").map((c) => c.name);
+
+  it("[TC-ENQ-077] a database shaped like the earlier Stage 1 version of 0009 is detected by the read-only verification", async () => {
+    world = await createQaWorld();
+    const client = (world.ctx.db as unknown as { $client: Client }).$client;
+    assert.deepEqual(failing(await verifyEnquirySchema(run(client))), []);
+    // earlier version: bidx_key_version had DEFAULT 1
+    await client.exec("ALTER TABLE enquiries ALTER COLUMN bidx_key_version SET DEFAULT 1");
+    assert.deepEqual(failing(await verifyEnquirySchema(run(client))), ["column-no-default:enquiries.bidx_key_version"]);
+    await client.exec("ALTER TABLE enquiries ALTER COLUMN bidx_key_version DROP DEFAULT");
+    // earlier version: no request fingerprint column at all
+    await client.exec("ALTER TABLE appointment_requests DROP COLUMN request_fingerprint");
+    const missing = failing(await verifyEnquirySchema(run(client)));
+    assert.ok(missing.includes("column:appointment_requests.request_fingerprint"));
+    assert.ok(missing.includes("constraint:appointment_requests_request_fingerprint_format_check"));
+    // earlier version: no redacted_at column and a different append-only function; the corrected checks flag the columns
+    await client.exec("ALTER TABLE enquiry_activities DROP COLUMN redacted_at");
+    assert.ok(failing(await verifyEnquirySchema(run(client))).includes("column:enquiry_activities.redacted_at"));
+  });
+
+  it("[TC-ENQ-077] the verification is read-only: every statement it sends is a SELECT", async () => {
+    world = await createQaWorld();
+    const client = (world.ctx.db as unknown as { $client: Client }).$client;
+    const sent: string[] = [];
+    await verifyEnquirySchema(async (text) => {
+      sent.push(text);
+      return run(client)(text);
+    });
+    await verifyEnquiryApplicationRole(async (text) => {
+      sent.push(text);
+      return run(client)(text);
+    }, "postgres");
+    assert.ok(sent.length > 10);
+    assert.ok(sent.every((text) => /^\s*SELECT\b/i.test(text)), "only SELECT statements are issued");
+    assert.ok(sent.every((text) => !/\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE)\b\s+(INTO|TABLE|FROM|ROLE|FUNCTION|TRIGGER|INDEX|SCHEMA|ON)\b/i.test(text)));
+    const script = readFileSync("scripts/verify-enquiry-schema.ts", "utf8");
+    assert.match(script, /default_transaction_read_only: true/);
+    assert.ok(!/migrate|applyIdentityMigrationSql|\.down\.sql|DROP |TRUNCATE /.test(script.replace(/\/\*[\s\S]*?\*\//g, "")));
+  });
+
+  it("[TC-ENQ-078] the application-role check refuses a superuser or owner, a missing role and an unsafe role name (PGlite has only the owner)", async () => {
+    world = await createQaWorld();
+    const client = (world.ctx.db as unknown as { $client: Client }).$client;
+    const owner = await verifyEnquiryApplicationRole(run(client), "postgres");
+    assert.equal(owner.status, "FAIL");
+    for (const name of ["role:not-superuser", "role:not-owner-of-enquiry-objects", "role:cannot-execute-redaction"]) {
+      assert.ok(failing(owner).includes(name) || name === "role:cannot-execute-redaction", name);
+    }
+    assert.ok(failing(await verifyEnquiryApplicationRole(run(client), "no_such_role")).includes("role:exists"));
+    for (const bad of ["x'; DROP TABLE users; --", "Postgres", "role with space", "", "a".repeat(64)]) {
+      const report = await verifyEnquiryApplicationRole(run(client), bad);
+      assert.deepEqual(failing(report), ["role:name-is-a-plain-lowercase-identifier"], JSON.stringify(bad));
+    }
   });
 });

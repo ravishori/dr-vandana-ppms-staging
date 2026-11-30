@@ -16,5 +16,5 @@
   "0008_availability_constraints.down.sql": "4cbdfa3661357dcd69de87bc841dc595e6c99bb0feeeb0b4315963bf7b0fcb56",
   "0008_availability_constraints.sql": "79885c5b3d8c1924558093766586606228a18dbb059669b8bbea8c4b75607996",
   "0009_enquiry_core.down.sql": "bb85d16b33daf16f0d6ba49992a12bd17026f2cc66b62b311f17311626935d7f",
-  "0009_enquiry_core.sql": "14e69d41f8273ff9ec7947878e8ff1229936009e6e237d26b33af731b9a4638b"
+  "0009_enquiry_core.sql": "b58d70539517fdd511b43af5e98699cefc9ddce06ea12770f0d1627455f6e137"
 }

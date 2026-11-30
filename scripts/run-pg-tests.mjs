@@ -7,11 +7,14 @@
  */
 import { spawnSync } from "node:child_process";
 
-import { discoverPgTests, evaluate, summarize } from "./lib/pg-test-runner.mjs";
+import { REPORTER_ARGS, discoverPgTests, evaluate, summarize } from "./lib/pg-test-runner.mjs";
 
 const root = process.cwd();
 const files = discoverPgTests(root);
 const results = [];
+// a runner started from inside another node:test process would inherit this and emit a non-TAP stream
+const childEnv = { ...process.env };
+delete childEnv.NODE_TEST_CONTEXT;
 
 // presence check only: the connection itself is made, and guarded, inside each *.pg.test.ts
 const { APPOINTMENT_PG_URL: pgUrl } = process.env;
@@ -21,16 +24,16 @@ if (!pgUrl) {
 }
 
 for (const file of files) {
-  const run = spawnSync(process.execPath, ["--import", "tsx", "--test", "--test-concurrency=1", file], {
+  const run = spawnSync(process.execPath, ["--import", "tsx", "--test", ...REPORTER_ARGS, "--test-concurrency=1", file], {
     cwd: root,
     encoding: "utf8",
-    env: process.env,
+    env: childEnv,
     maxBuffer: 64 * 1024 * 1024,
   });
   const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
   const summary = summarize(output);
   results.push({ file, exitCode: run.status ?? 1, summary });
-  console.log(`${file}: tests ${summary.tests} pass ${summary.pass} fail ${summary.fail} skipped ${summary.skipped} exit ${run.status}`);
+  console.log(`${file}: tests ${summary.tests} pass ${summary.pass} fail ${summary.fail} skipped ${summary.skipped} cancelled ${summary.cancelled} (${summary.format ?? "unparsed"}) exit ${run.status}`);
   if (run.status !== 0) process.stderr.write(output.split("\n").slice(-60).join("\n"));
 }
 

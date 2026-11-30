@@ -205,3 +205,71 @@ export function evaluateIdempotentReplay(
   const again = hmacHex(ring, stored.bidxKeyVersion, "ppms-enquiry-fp-v1", canonicalPayload(parts));
   return again === stored.fingerprint ? "REPLAY" : "CONFLICT";
 }
+
+export type BlindIndexRecord = {
+  /** The key version every value below was generated with; store it in `bidx_key_version` (it has no database default). */
+  bidxKeyVersion: number;
+  mobileBidx: string;
+  emailBidx: string | null;
+  requestFingerprint: string;
+};
+
+/**
+ * All blind values of one new record, generated in a single call under the SAME current blind-index key, with the version
+ * taken from that key rather than from a constant. Writing these four values together is what keeps `bidx_key_version`
+ * truthful after a rotation. Returns null when the mobile number (or a supplied email) is unusable.
+ */
+export function buildRecordBlindIndexes(
+  ring: EnquiryKeyring,
+  input: { mobile: string; email?: string | null; fingerprintParts: Record<string, string | number | boolean | null> },
+): BlindIndexRecord | null {
+  const active = enabled(ring);
+  const version = active.currentBlindIndexVersion;
+  const mobile = normalizedMobile(input.mobile);
+  if (!mobile) return null;
+  let emailBidx: string | null = null;
+  if (input.email !== undefined && input.email !== null && input.email !== "") {
+    const email = normalizedEmail(input.email);
+    if (!email) return null;
+    emailBidx = hmacHex(ring, version, "ppms-enquiry-bidx-v1|email", email);
+  }
+  return {
+    bidxKeyVersion: version,
+    mobileBidx: hmacHex(ring, version, "ppms-enquiry-bidx-v1|mobile", mobile),
+    emailBidx,
+    requestFingerprint: hmacHex(ring, version, "ppms-enquiry-fp-v1", canonicalPayload(input.fingerprintParts)),
+  };
+}
+
+export type BlindIndexVersionStatus = "CURRENT" | "OLD_CONFIGURED" | "UNKNOWN";
+
+/** Where a stored row's blind-index version stands relative to the configured keys. UNKNOWN rows cannot be matched. */
+export function blindIndexVersionStatus(ring: EnquiryKeyring, version: number): BlindIndexVersionStatus {
+  const active = enabled(ring);
+  if (version === active.currentBlindIndexVersion) return "CURRENT";
+  return active.blindIndexKey(version) ? "OLD_CONFIGURED" : "UNKNOWN";
+}
+
+/** Fails safely (never silently misses): a row indexed under a retired or unknown key cannot take part in matching. */
+export function assertBlindIndexVersionKnown(ring: EnquiryKeyring, version: number): void {
+  if (blindIndexVersionStatus(ring, version) === "UNKNOWN") throw new EnquiryCryptoError("unknown_key_version");
+}
+
+/**
+ * SQL predicate and parameters for a duplicate lookup across every configured blind-index version. `column` is a fixed
+ * identifier (`mobile_bidx` or `email_bidx`); `firstParam` is the number of the first placeholder to use.
+ * An empty list (unusable input) yields a predicate that matches nothing.
+ */
+export function blindIndexLookup(
+  column: "mobile_bidx" | "email_bidx",
+  entries: VersionedHash[],
+  firstParam = 1,
+): { sql: string; values: (string | number)[] } {
+  if (entries.length === 0) return { sql: "false", values: [] };
+  const values: (string | number)[] = [];
+  const tuples = entries.map((entry, index) => {
+    values.push(entry.version, entry.value);
+    return `($${firstParam + index * 2}::smallint, $${firstParam + index * 2 + 1})`;
+  });
+  return { sql: `(bidx_key_version, ${column}) IN (${tuples.join(", ")})`, values };
+}

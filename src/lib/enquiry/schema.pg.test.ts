@@ -7,7 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import { verifyEnquirySchema } from "@/lib/enquiry/schema-verification";
+import { verifyEnquiryApplicationRole, verifyEnquirySchema } from "@/lib/enquiry/schema-verification";
 import { createTestEnquiryKeyring, insertSql, validActivityRow, validEnquiryRow, validRequestRow, type Row } from "@/lib/enquiry/test-support";
 import { seedIdentityCatalog } from "@/lib/identity/catalog";
 import { DEFAULT_RUNNER_OWNERS, applyIdentityMigrationSql, practiceSchema, type IdentityDb } from "@/lib/identity/db";
@@ -22,6 +22,11 @@ const T1 = "2026-11-30T10:00:00+00:00";
 const T2 = "2026-11-30T11:00:00+00:00";
 const AUTH = /requires an active user with an authorised role/;
 const APP_ROLE = "ppms_test_app_role";
+const ATTACKER_ROLE = "ppms_test_attacker_role"; // may UPDATE the activity table, holds no EXECUTE on the redaction function
+const RETENTION_ROLE = "ppms_test_retention_role"; // holds EXECUTE on the redaction function and nothing on the tables
+const OVERPRIV_ROLE = "ppms_test_overpriv_role";
+const OTHER_OWNER_ROLE = "ppms_test_other_owner_role";
+const TEST_ROLES = [APP_ROLE, ATTACKER_ROLE, RETENTION_ROLE, OVERPRIV_ROLE, OTHER_OWNER_ROLE];
 
 describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constraints, guards, privileges, rollback, reapply", { skip: !enabled }, () => {
   let sql: ReturnType<typeof postgres>;
@@ -62,7 +67,7 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
     sql = postgres(url, { max: 1, prepare: false });
     assertDestructiveTestTarget(url);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
-    await sql.unsafe(`DROP ROLE IF EXISTS ${APP_ROLE}`).catch(() => undefined);
+    for (const role of TEST_ROLES) await sql.unsafe(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
     await applyIdentityMigrationSql((statement) => sql.unsafe(statement));
     await seedIdentityCatalog(drizzle(sql, { schema: practiceSchema }) as unknown as IdentityDb, new Date());
     await seedUsers();
@@ -72,7 +77,10 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
     if (!sql) return;
     // leave the disposable database clean: no tables, no objects, no role
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
-    await sql.unsafe(`DROP ROLE IF EXISTS ${APP_ROLE}`).catch(() => undefined);
+    for (const role of TEST_ROLES) {
+      await sql.unsafe(`DROP OWNED BY ${role}`).catch(() => undefined);
+      await sql.unsafe(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
+    }
     const left = await sql`SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'`;
     assert.equal(left[0].n, 0, "no tables remain after the test");
     await sql.end({ timeout: 5 });
@@ -147,46 +155,135 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
     assert.equal(Number((await sql`SELECT count(*)::int AS n FROM enquiry_activities`)[0].n), before, "nothing was removed");
   });
 
-  it("note redaction is the only permitted change, needs an active administrator, and is always audited", async () => {
+  it("[TC-ENQ-076] redaction cannot be reached by claiming an administrator's identity: adversarial roles on real PostgreSQL (S1-05)", async () => {
     const parent = validEnquiryRow(ring);
     await insert("enquiries", parent);
-    const note = validActivityRow(ring, target(parent, "enquiries"), people.administrator, { activity_type: "NOTE" });
+    const note = validActivityRow(ring, target(parent, "enquiries"), people.staff, { activity_type: "NOTE" });
     await insert("enquiry_activities", note);
-    await refused(sql`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${people.staff}::uuid)`, AUTH);
-    await refused(sql`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${people.psychologist}::uuid)`, AUTH);
-    const auditBefore = Number((await sql`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'ENQUIRY_ACTIVITY_NOTE_REDACTED'`)[0].n);
-    await sql`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${people.administrator}::uuid)`;
-    const after = (await sql`SELECT note_ct, key_version, redacted_at FROM enquiry_activities WHERE id = ${note.id as string}`)[0];
+    for (const role of [ATTACKER_ROLE, RETENTION_ROLE]) await sql.unsafe(`CREATE ROLE ${role} NOLOGIN`);
+    await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${ATTACKER_ROLE}, ${RETENTION_ROLE}`);
+    await sql.unsafe(`GRANT SELECT, INSERT, UPDATE ON enquiry_activities TO ${ATTACKER_ROLE}`);
+    await sql.unsafe(`GRANT EXECUTE ON FUNCTION enquiry_activity_redact_note(uuid, uuid) TO ${RETENTION_ROLE}`);
+    const as = (role: string, fn: (tx: postgres.TransactionSql) => Promise<unknown>) =>
+      sql.begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL SESSION AUTHORIZATION ${role}`);
+        return fn(tx);
+      });
+    const redactedRows = async () => Number((await sql`SELECT count(*)::int AS n FROM enquiry_activities WHERE id = ${note.id as string} AND note_ct IS NULL`)[0].n);
+
+    // 1. the old route: a role that may UPDATE sets the session variable to an active administrator and updates
+    await refused(
+      as(ATTACKER_ROLE, async (tx) => {
+        await tx.unsafe(`SELECT set_config('ppms.enquiry_redaction_actor', '${people.administrator}', true)`);
+        return tx.unsafe("UPDATE enquiry_activities SET note_ct = NULL, key_version = NULL, redacted_at = now() WHERE id = $1", [note.id as string] as never[]);
+      }),
+      /append-only/,
+    );
+    // 2. the attacker cannot call the function, cannot DELETE, cannot widen its own rights, cannot become the owner
+    await refused(as(ATTACKER_ROLE, (tx) => tx`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${people.administrator}::uuid)`), /permission denied/);
+    await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe("DELETE FROM enquiry_activities")), /permission denied|append-only/);
+    await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe("TRUNCATE enquiry_activities")), /permission denied/);
+    await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe(`GRANT EXECUTE ON FUNCTION enquiry_activity_redact_note(uuid, uuid) TO ${ATTACKER_ROLE}`)), /permission denied|must be owner|no privileges/);
+    await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe("ALTER TABLE enquiry_activities DISABLE TRIGGER enquiry_activities_no_update")), /must be owner/);
+    const owner = String((await sql`SELECT current_user AS u`)[0].u);
+    await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe(`SET ROLE ${owner}`)), /permission denied/);
+    await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe("CREATE OR REPLACE FUNCTION enquiry_activities_immutable() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql")), /permission denied|must be owner/);
+    assert.equal(await redactedRows(), 0, "the note is untouched after every attack");
+    assert.equal(Number((await sql`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'ENQUIRY_ACTIVITY_NOTE_REDACTED'`)[0].n), 0, "no audit row was forged");
+
+    // 3. the retention role has EXECUTE only: no direct table access, and the claimed administrator must be real and active
+    await refused(as(RETENTION_ROLE, (tx) => tx.unsafe("UPDATE enquiry_activities SET to_status = 'X'")), /permission denied/);
+    await refused(as(RETENTION_ROLE, (tx) => tx.unsafe("SELECT note_ct FROM enquiry_activities")), /permission denied/);
+    await refused(as(RETENTION_ROLE, (tx) => tx`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${people.staff}::uuid)`), AUTH);
+    await refused(as(RETENTION_ROLE, (tx) => tx`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${people.psychologist}::uuid)`), AUTH);
+    await refused(as(RETENTION_ROLE, (tx) => tx`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${randomUUID()}::uuid)`), AUTH);
+    await refused(as(RETENTION_ROLE, (tx) => tx`SELECT enquiry_activity_redact_note(${randomUUID()}::uuid, ${people.administrator}::uuid)`), /not found or already redacted/);
+    assert.equal(await redactedRows(), 0);
+
+    // 4. the permitted path: authorised login role, active administrator; it is audited with the authenticated database role
+    await as(RETENTION_ROLE, (tx) => tx`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${people.administrator}::uuid)`);
+    const after = (await sql`SELECT note_ct, key_version, redacted_at, activity_type, actor_user_id FROM enquiry_activities WHERE id = ${note.id as string}`)[0];
     assert.equal(after.note_ct, null);
     assert.equal(after.key_version, null);
     assert.ok(after.redacted_at);
-    assert.equal(Number((await sql`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'ENQUIRY_ACTIVITY_NOTE_REDACTED'`)[0].n), auditBefore + 1);
+    assert.equal(after.activity_type, "NOTE");
+    assert.equal(after.actor_user_id, people.staff, "the original actor is unchanged");
+    const audit = await sql`SELECT actor_user_id, target_id, metadata FROM audit_logs WHERE action = 'ENQUIRY_ACTIVITY_NOTE_REDACTED'`;
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].actor_user_id, people.administrator);
+    assert.equal(audit[0].target_id, note.id);
+    assert.deepEqual(audit[0].metadata, { mechanism: "definer_function", db_role: RETENTION_ROLE, identity_source: "application_asserted" });
+    // an already-redacted record cannot be redacted again or changed
+    await refused(as(RETENTION_ROLE, (tx) => tx`SELECT enquiry_activity_redact_note(${note.id as string}::uuid, ${people.administrator}::uuid)`), /not found or already redacted/);
     await refused(sql`UPDATE enquiry_activities SET to_status = 'X' WHERE id = ${note.id as string}`, /append-only/);
+
+    // 5. the superuser/owner connection itself is NOT an authorised redaction path (same login role as the owner)
+    const second = validActivityRow(ring, target(parent, "enquiries"), people.staff, { activity_type: "NOTE" });
+    await insert("enquiry_activities", second);
+    await refused(sql`SELECT enquiry_activity_redact_note(${second.id as string}::uuid, ${people.administrator}::uuid)`, /append-only/);
   });
 
-  it("[TC-ENQ-063] privileges: PUBLIC has no TRUNCATE and cannot run redaction; an ordinary application role is held to the same rules", async () => {
+  it("the verification detects a redaction function owned by a different role than the tables (the trigger would then fail closed)", async () => {
+    await sql.unsafe(`CREATE ROLE ${OTHER_OWNER_ROLE} NOLOGIN`);
+    await sql.unsafe(`ALTER FUNCTION enquiry_activity_redact_note(uuid, uuid) OWNER TO ${OTHER_OWNER_ROLE}`);
+    assert.deepEqual(failing(await verifyEnquiry()), ["owner:redaction-function-matches-table-owner"]);
+    const owner = String((await sql`SELECT current_user AS u`)[0].u);
+    await sql.unsafe(`ALTER FUNCTION enquiry_activity_redact_note(uuid, uuid) OWNER TO ${owner}`);
     assert.deepEqual(failing(await verifyEnquiry()), []);
+  });
+
+  it("[TC-ENQ-078] the application-role verification passes a least-privilege role and fails an over-privileged role, a superuser and the owner", async () => {
     await sql.unsafe(`CREATE ROLE ${APP_ROLE} NOLOGIN`);
     await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE}`);
-    await sql.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON enquiries, appointment_requests, enquiry_activities, data_key_registry, audit_logs, users, user_roles, roles TO ${APP_ROLE}`);
+    await sql.unsafe(`GRANT SELECT, INSERT, UPDATE ON enquiries, appointment_requests, data_key_registry TO ${APP_ROLE}`);
+    await sql.unsafe(`GRANT SELECT, INSERT ON enquiry_activities TO ${APP_ROLE}`);
+    const check = (role: string) => verifyEnquiryApplicationRole(async (text) => (await sql.unsafe(text)) as unknown as Record<string, unknown>[], role);
+    assert.deepEqual(failing(await check(APP_ROLE)), [], "SELECT/INSERT on activities and SELECT/INSERT/UPDATE on records is accepted");
+
+    await sql.unsafe(`CREATE ROLE ${OVERPRIV_ROLE} NOLOGIN`);
+    await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${OVERPRIV_ROLE}`);
+    await sql.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE, TRIGGER ON enquiry_activities TO ${OVERPRIV_ROLE}`);
+    await sql.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON enquiries TO ${OVERPRIV_ROLE}`);
+    await sql.unsafe(`GRANT EXECUTE ON FUNCTION enquiry_activity_redact_note(uuid, uuid) TO ${OVERPRIV_ROLE}`);
+    assert.deepEqual(failing(await check(OVERPRIV_ROLE)).sort(), [
+      "role:cannot-execute-redaction",
+      "role:no-delete:enquiries",
+      "role:no-delete:enquiry_activities",
+      "role:no-trigger:enquiry_activities",
+      "role:no-update:enquiry_activities",
+    ]);
+
+    const owner = String((await sql`SELECT current_user AS u`)[0].u);
+    const asOwner = failing(await check(owner));
+    assert.ok(asOwner.includes("role:not-owner-of-enquiry-objects"));
+    assert.ok(asOwner.includes("role:cannot-execute-redaction") || asOwner.includes("role:no-truncate:enquiries"));
+    assert.ok((await check("no_such_role_here")).status === "FAIL");
+    // membership in the owner role is also refused
+    await sql.unsafe(`GRANT ${owner} TO ${OVERPRIV_ROLE}`).catch(() => undefined);
+    const member = failing(await check(OVERPRIV_ROLE));
+    assert.ok(member.includes(`role:not-member-of-owner:${owner}`), "a member of the owner role could bypass the triggers");
+    await sql.unsafe(`REVOKE ${owner} FROM ${OVERPRIV_ROLE}`).catch(() => undefined);
+  });
+
+  it("[TC-ENQ-063] privileges: PUBLIC has no TRUNCATE and cannot run redaction; the least-privilege role is held to the append-only rules", async () => {
+    assert.deepEqual(failing(await verifyEnquiry()), []);
     const parent = validEnquiryRow(ring);
     await insert("enquiries", parent);
     const activity = validActivityRow(ring, target(parent, "enquiries"), people.administrator, { activity_type: "NOTE" });
     await insert("enquiry_activities", activity);
-
-    const asApp = async (fn: (tx: postgres.TransactionSql) => Promise<unknown>) =>
+    const asApp = (fn: (tx: postgres.TransactionSql) => Promise<unknown>) =>
       sql.begin(async (tx) => {
-        await tx.unsafe(`SET LOCAL ROLE ${APP_ROLE}`);
+        await tx.unsafe(`SET LOCAL SESSION AUTHORIZATION ${APP_ROLE}`);
         return fn(tx);
       });
     await refused(asApp((tx) => tx.unsafe("TRUNCATE enquiry_activities")), /permission denied/);
     await refused(asApp((tx) => tx.unsafe("TRUNCATE enquiries CASCADE")), /permission denied/);
+    await refused(asApp((tx) => tx.unsafe("UPDATE enquiry_activities SET to_status = 'X'")), /permission denied/);
+    await refused(asApp((tx) => tx.unsafe("DELETE FROM enquiry_activities")), /permission denied/);
     await refused(asApp((tx) => tx`SELECT enquiry_activity_redact_note(${activity.id as string}::uuid, ${people.administrator}::uuid)`), /permission denied/);
-    // ordinary writes still work, and the append-only rule still binds the same role
     const next = insertSql("enquiry_activities", validActivityRow(ring, target(parent, "enquiries"), people.staff));
-    await asApp((tx) => tx.unsafe(next.text, next.values as never[]));
-    await refused(asApp((tx) => tx.unsafe("UPDATE enquiry_activities SET to_status = 'X'")), /append-only/);
-    await refused(asApp((tx) => tx.unsafe("DELETE FROM enquiry_activities")), /append-only/);
+    await asApp((tx) => tx.unsafe(next.text, next.values as never[])); // ordinary inserts still work
+    await asApp((tx) => tx.unsafe("UPDATE enquiries SET whatsapp_enabled = false WHERE id = $1", [parent.id as string] as never[]));
   });
 
   it("schema verification catches a disabled trigger and a PUBLIC TRUNCATE grant on real PostgreSQL", async () => {
@@ -217,6 +314,18 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
     await sql.unsafe(migration("0009_enquiry_core.sql")); // idempotent re-run
     assert.deepEqual(await functions(), functionsBefore);
     assert.deepEqual(failing(await verifyEnquiry()), []);
+  });
+
+  it("[TC-ENQ-066] bidx_key_version is required (no default) and changes only together with re-generated indexes, on real PostgreSQL", async () => {
+    const omitted = validEnquiryRow(ring);
+    delete (omitted as Record<string, unknown>).bidx_key_version;
+    await refused(insert("enquiries", omitted), /bidx_key_version|null value/);
+    const row = validEnquiryRow(ring);
+    await insert("enquiries", row);
+    await refused(sql`UPDATE enquiries SET bidx_key_version = 2 WHERE id = ${row.id as string}`, /re-generated blind indexes/);
+    const other = validEnquiryRow(createTestEnquiryKeyring());
+    await sql`UPDATE enquiries SET bidx_key_version = 2, mobile_bidx = ${other.mobile_bidx as string} WHERE id = ${row.id as string}`;
+    assert.equal(Number((await sql`SELECT bidx_key_version AS v FROM enquiries WHERE id = ${row.id as string}`)[0].v), 2);
   });
 
   it("the runner scope (identity and appointments only) creates no enquiry objects on a fresh schema", async () => {

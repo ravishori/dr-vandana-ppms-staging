@@ -42,4 +42,7 @@ tests, which is not a pass. See `src/lib/identity/destructive-test-guard.ts`.
 is written only to the git-ignored `.qa-credentials.local.json` and is never printed.
 
 ## Real-PostgreSQL tests in CI
-`npm run test:pg` (`scripts/run-pg-tests.mjs`) discovers every `*.pg.test.ts` under `src`, runs the files serially and fails when `APPOINTMENT_PG_URL` is unset, when no file is found, or when any file reports zero tests, a skip or a failure. The CI job `appointment-pg-concurrency` runs it against the postgres:16 service container; the unit-test job runs `npm test` with `TEST_CONCURRENCY=4`.
+`npm run test:pg` (`scripts/run-pg-tests.mjs`) discovers every `*.pg.test.ts` under `src`, runs the files serially and fails when `APPOINTMENT_PG_URL` is unset, when no file is found, or when any file reports zero tests, a skip or a failure. The runner starts each file with an explicit TAP reporter and refuses output whose summary it cannot read. The CI job `appointment-pg-concurrency` runs it against the postgres:16 service container; the unit-test job runs `npm test` with `TEST_CONCURRENCY=4`, and its checkout fetches full history so `qa:validate` can verify recorded commit SHAs (a shallow clone fails loudly).
+
+## Choosing how the unit tests run
+`npm test` bounds parallel test files by free memory and CPUs (at most 4). `npm run test:serial` runs one file at a time; `TEST_CONCURRENCY=N npm test` (or `npm test -- --concurrency=N`) sets an exact number; `npm run test:unlimited` is Node's own default, which can exhaust memory on a busy machine (out-of-memory crashes are environmental, a real failure still fails the run).

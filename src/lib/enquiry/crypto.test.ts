@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
 
 import type { EnquiryKeyring } from "@/lib/enquiry/config";
 import {
+  assertBlindIndexVersionKnown,
+  blindIndexLookup,
+  blindIndexVersionStatus,
+  buildRecordBlindIndexes,
   decryptField,
   emailBlindIndex,
   emailBlindIndexes,
@@ -303,5 +307,79 @@ describe("idempotency", () => {
     assert.equal(evaluateIdempotentReplay(r, { ...record, bidxKeyVersion: 9 }, original), "CONFLICT");
     // another keyring (other key) never matches
     assert.equal(evaluateIdempotentReplay(ring(), record, original), "CONFLICT");
+  });
+});
+
+describe("blind-index version integrity (S1-08)", () => {
+  const keyBytes = () => randomBytes(32);
+  const labelMobile = "ppms-enquiry-bidx-v1|mobile|+919876543210";
+  const labelEmail = "ppms-enquiry-bidx-v1|email|asha@example.test";
+
+  function rotatingRing(current: 1 | 2, versions: "both" | "only2" = "both") {
+    const k1 = keyBytes();
+    const k2 = keyBytes();
+    const keys = versions === "both" ? `1:${k1.toString("hex")},2:${k2.toString("hex")}` : `2:${k2.toString("hex")}`;
+    return { k1, k2, ring: ring({ ENQUIRY_BLIND_INDEX_KEY: undefined, ENQUIRY_BLIND_INDEX_KEYS: keys, ENQUIRY_BLIND_INDEX_KEY_CURRENT: String(current) }) };
+  }
+  const hmac = (key: Buffer, label: string) => createHmac("sha256", key).update(label, "utf8").digest("hex");
+  const parts = { nature: "STRESS_MANAGEMENT", mobile: "+919876543210" };
+
+  it("[TC-ENQ-066] the stored version is derived from the key actually used, before and after rotating the current index key", () => {
+    const { k1, k2, ring: before } = rotatingRing(1);
+    const a = buildRecordBlindIndexes(before, { mobile: "9876543210", email: "asha@example.test", fingerprintParts: parts });
+    assert.ok(a);
+    assert.equal(a.bidxKeyVersion, 1);
+    assert.equal(a.mobileBidx, hmac(k1, labelMobile), "mobile index is the HMAC under key 1");
+    assert.equal(a.emailBidx, hmac(k1, labelEmail));
+
+    const sameKeysRotated = ring({
+      ENQUIRY_BLIND_INDEX_KEY: undefined,
+      ENQUIRY_BLIND_INDEX_KEYS: `1:${k1.toString("hex")},2:${k2.toString("hex")}`,
+      ENQUIRY_BLIND_INDEX_KEY_CURRENT: "2",
+    });
+    const b = buildRecordBlindIndexes(sameKeysRotated, { mobile: "9876543210", email: "asha@example.test", fingerprintParts: parts });
+    assert.ok(b);
+    assert.equal(b.bidxKeyVersion, 2, "a write after rotation is labelled with the new version");
+    assert.equal(b.mobileBidx, hmac(k2, labelMobile), "and its indexes are the HMAC under key 2");
+    assert.equal(b.emailBidx, hmac(k2, labelEmail));
+    assert.notEqual(a.mobileBidx, b.mobileBidx);
+    assert.notEqual(a.requestFingerprint, b.requestFingerprint);
+    // the fingerprint is replay-comparable under the version recorded with it, on either side of the rotation
+    assert.equal(evaluateIdempotentReplay(sameKeysRotated, { fingerprint: a.requestFingerprint, bidxKeyVersion: a.bidxKeyVersion }, parts), "REPLAY");
+    assert.equal(evaluateIdempotentReplay(sameKeysRotated, { fingerprint: b.requestFingerprint, bidxKeyVersion: b.bidxKeyVersion }, parts), "REPLAY");
+    assert.equal(evaluateIdempotentReplay(sameKeysRotated, { fingerprint: a.requestFingerprint, bidxKeyVersion: 2 }, parts), "CONFLICT", "a mislabelled version does not match");
+  });
+
+  it("[TC-ENQ-066] unusable input yields no record, and an email is optional", () => {
+    const { ring: r } = rotatingRing(2);
+    assert.equal(buildRecordBlindIndexes(r, { mobile: "12345", fingerprintParts: parts }), null);
+    assert.equal(buildRecordBlindIndexes(r, { mobile: "9876543210", email: "not-an-email", fingerprintParts: parts }), null);
+    const noEmail = buildRecordBlindIndexes(r, { mobile: "9876543210", fingerprintParts: parts });
+    assert.equal(noEmail?.emailBidx, null);
+    assert.equal(buildRecordBlindIndexes(r, { mobile: "9876543210", email: "", fingerprintParts: parts })?.emailBidx, null);
+  });
+
+  it("[TC-ENQ-066] current, old-but-configured and retired versions are classified, and a retired version fails safely", () => {
+    const { ring: both } = rotatingRing(2);
+    assert.equal(blindIndexVersionStatus(both, 2), "CURRENT");
+    assert.equal(blindIndexVersionStatus(both, 1), "OLD_CONFIGURED");
+    assert.equal(blindIndexVersionStatus(both, 7), "UNKNOWN");
+    assert.doesNotThrow(() => assertBlindIndexVersionKnown(both, 1));
+    const { ring: retired } = rotatingRing(2, "only2");
+    assert.equal(blindIndexVersionStatus(retired, 1), "UNKNOWN");
+    assert.equal(codeOf(() => assertBlindIndexVersionKnown(retired, 1)), "unknown_key_version");
+    assert.equal(codeOf(() => requestFingerprint(ring({ ENQUIRY_STORAGE_ENABLED: "false" }), parts)), "storage_disabled");
+    assert.equal(codeOf(() => buildRecordBlindIndexes(ring({ ENQUIRY_STORAGE_ENABLED: "false" }), { mobile: "9876543210", fingerprintParts: parts })), "storage_disabled");
+    assert.equal(codeOf(() => blindIndexVersionStatus(ring({ ENQUIRY_STORAGE_ENABLED: "false" }), 1)), "storage_disabled");
+  });
+
+  it("[TC-ENQ-066] the lookup predicate covers every configured version, numbers parameters from the given start and matches nothing for unusable input", () => {
+    const { ring: both } = rotatingRing(2);
+    const entries = mobileBlindIndexes(both, "9876543210");
+    const lookup = blindIndexLookup("mobile_bidx", entries, 3);
+    assert.equal(lookup.sql, "(bidx_key_version, mobile_bidx) IN (($3::smallint, $4), ($5::smallint, $6))");
+    assert.deepEqual(lookup.values, [1, entries[0].value, 2, entries[1].value]);
+    assert.deepEqual(blindIndexLookup("email_bidx", [], 1), { sql: "false", values: [] });
+    assert.equal(blindIndexLookup("email_bidx", emailBlindIndexes(both, "a@example.test")).sql.startsWith("(bidx_key_version, email_bidx) IN ("), true);
   });
 });

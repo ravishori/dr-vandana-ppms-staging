@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node scripts/run-unit-tests.mjs",
+    "test:serial": "node scripts/run-unit-tests.mjs --serial",
+    "test:unlimited": "node scripts/run-unit-tests.mjs --unlimited",
     "db:migrate": "tsx scripts/migrate-identity.ts",
     "db:migrate:local": "tsx scripts/migrate-local.ts",
     "db:provision": "tsx scripts/provision-identity-user.ts",
@@ -25,6 +27,7 @@
     "docs:audit": "node scripts/docs-governance.mjs audit",
     "docs:validate": "node scripts/docs-governance.mjs validate",
     "docs:report": "node scripts/docs-governance.mjs report",
+    "enquiry:verify-schema": "tsx scripts/verify-enquiry-schema.ts",
     "test:pg": "node scripts/run-pg-tests.mjs",
     "test:network": "tsx scripts/check-source-urls.ts"
   },

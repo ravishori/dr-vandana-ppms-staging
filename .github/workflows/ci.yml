@@ -11,6 +11,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # full history: qa:validate verifies every recorded commit SHA, which a shallow clone cannot do
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
