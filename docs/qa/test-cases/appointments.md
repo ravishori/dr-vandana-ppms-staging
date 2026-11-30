@@ -1,0 +1,12 @@
+# Practice appointment operations test cases (TC-APT)
+
+| ID | Feature | Scenario | Persona | Type | Automation | Test file | Status | Result | SHA | Date |
+|---|---|---|---|---|---|---|---|---|---|---|
+| TC-APT-001 | APPT-006 | Calendar day, week and month ranges in practice time: Monday week start, month grid, ordering, previous and next, today | psychologist.primary, patient.standard | DATABASE | AUTOMATED | src/lib/appointments/practice-operations.test.ts | PLANNED | - | - | - |
+| TC-APT-002 | APPT-006 | Calendar boundaries and safety: bad view or date falls back, far dates clamped, only the psychologist's own appointments, patients and anonymous refused | psychologist.primary, patient.standard | DATABASE | AUTOMATED | src/lib/appointments/practice-operations.test.ts | PLANNED | - | - | - |
+| TC-APT-003 | APPT-006 | Cancelling needs a valid reason; missing, invented or stale requests change nothing; reason and note recorded in history; slot freed | psychologist.primary, patient.standard | DATABASE | AUTOMATED | src/lib/appointments/practice-operations.test.ts | PLANNED | - | - | - |
+| TC-APT-004 | APPT-006 | Rescheduling needs a reason; occupied, out-of-hours and off-grid slots refused; reason and old and new times recorded; vacated slot bookable | psychologist.primary, patient.standard | DATABASE | AUTOMATED | src/lib/appointments/practice-operations.test.ts | PLANNED | - | - | - |
+| TC-APT-005 | APPT-006 | Two reschedules for the same slot: exactly one wins (in memory) | psychologist.primary, patient.standard | CONCURRENCY | AUTOMATED | src/lib/appointments/practice-operations.test.ts | PLANNED | - | - | - |
+| TC-APT-006 | APPT-006 | Declining accepts an optional reason (invalid dropped); another psychologist cannot cancel, reschedule or decline | psychologist.primary, patient.standard | DATABASE | AUTOMATED | src/lib/appointments/practice-operations.test.ts | PLANNED | - | - | - |
+| TC-APT-007 | APPT-006 | Confirmed appointment: reschedule then cancel with full history | psychologist.primary, patient.standard | DATABASE | AUTOMATED | src/lib/appointments/practice-operations.test.ts | PLANNED | - | - | - |
+| TC-APT-008 | APPT-006 | On real PostgreSQL with two connections: racing reschedules, exactly one wins, one appointment per slot; mandatory reason; calendar reflects the result | psychologist.primary, patient.standard | CONCURRENCY | AUTOMATED | src/lib/appointments/practice-operations.pg.test.ts | PLANNED | - | - | - |

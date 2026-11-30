@@ -14,8 +14,8 @@ const TYPES = ["FUNCTIONAL", "AUTHORIZATION", "MFA", "DATA_PROTECTION", "LIFECYC
 const AUTOMATION = ["AUTOMATED", "PLANNED", "MANUAL"];
 const STATUS = ["PLANNED", "EXECUTED"];
 const RESULT = ["PASS", "FAIL"];
-const AREAS = { AVL: "availability.md", ENQ: "enquiry.md", PAT: "patients.md" };
-const ID_RE = /^TC-(AVL|ENQ|PAT)-(\d{3})$/;
+const AREAS = { AVL: "availability.md", ENQ: "enquiry.md", PAT: "patients.md", APT: "appointments.md" };
+const ID_RE = /^TC-(AVL|ENQ|PAT|APT)-(\d{3})$/;
 
 function commitExists(sha) {
   try {

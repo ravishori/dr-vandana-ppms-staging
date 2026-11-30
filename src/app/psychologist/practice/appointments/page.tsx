@@ -55,7 +55,7 @@ export default async function PracticeAppointmentsPage({
       <Section className="pt-12 md:pt-16">
         <Container>
           <h1>Appointments</h1>
-          <p>{result.message}</p>
+          <p role="alert">{result.message}</p>
         </Container>
       </Section>
     );
@@ -80,20 +80,19 @@ export default async function PracticeAppointmentsPage({
           Operational appointment management only. Clinical notes and records are
           not part of this view.
         </p>
-        <p className="mt-4 flex flex-wrap gap-3 text-sm">
-          <Link
-            href={`/psychologist/practice/appointments?filter=${result.filter}&view=list`}
-            className={view === "list" ? "underline" : "text-text-muted"}
-          >
+        <nav aria-label="Appointment views" className="mt-4 flex flex-wrap gap-2 text-sm">
+          <Link href={`/psychologist/practice/appointments?filter=${result.filter}&view=list`} aria-current={view === "list" ? "page" : undefined} className={view === "list" ? "bg-brand text-background rounded-full px-3 py-1.5" : "border-brand-muted/40 rounded-full border px-3 py-1.5"}>
             List
           </Link>
-          <Link
-            href={`/psychologist/practice/appointments?filter=${result.filter}&view=week`}
-            className={view === "week" ? "underline" : "text-text-muted"}
-          >
-            Day groups
+          <Link href={`/psychologist/practice/appointments?filter=${result.filter}&view=week`} aria-current={view === "week" ? "page" : undefined} className={view === "week" ? "bg-brand text-background rounded-full px-3 py-1.5" : "border-brand-muted/40 rounded-full border px-3 py-1.5"}>
+            Grouped by day
           </Link>
-        </p>
+          {(["day", "week", "month"] as const).map((calendarView) => (
+            <Link key={calendarView} href={`/psychologist/practice/appointments/calendar?view=${calendarView}`} className="border-brand-muted/40 rounded-full border px-3 py-1.5">
+              Calendar: {calendarView}
+            </Link>
+          ))}
+        </nav>
         <nav aria-label="Appointment filters" className="mt-6 flex flex-wrap gap-2">
           {DASHBOARD_FILTERS.filter((filter) => filter !== "range").map((filter) => {
             const active = result.filter === filter;
@@ -145,7 +144,7 @@ export default async function PracticeAppointmentsPage({
           </p>
         )}
         {result.items.length === 0 ? (
-          <p className="mt-8 text-sm">No appointments in this view.</p>
+          <p className="mt-8 text-sm" role="status">No appointments in this view.</p>
         ) : view === "week" ? (
           <div className="mt-8 space-y-8">
             {[...byDay.entries()].map(([day, items]) => (

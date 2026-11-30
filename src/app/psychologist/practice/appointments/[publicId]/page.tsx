@@ -7,6 +7,7 @@ import { PracticeNav } from "@/components/practice/PracticeNav";
 import { Container } from "@/components/ui/Container";
 import { Section } from "@/components/ui/Section";
 import { APPOINTMENT_STATUS_LABELS } from "@/lib/appointments/constants";
+import { PRACTICE_REASON_LABELS } from "@/lib/appointments/practice-reasons";
 
 function formatWhen(startIso: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-IN", {
@@ -15,6 +16,24 @@ function formatWhen(startIso: string, timezone: string): string {
     timeStyle: "short",
     hour12: false,
   }).format(new Date(startIso));
+}
+
+const HISTORY_LABELS: Record<string, string> = {
+  fromStatus: "From",
+  toStatus: "To",
+  cancelledBy: "By",
+  reasonCode: "Reason",
+  reason: "Note",
+  oldStart: "Old time",
+  newStart: "New time",
+};
+
+function historyValue(key: string, value: unknown, timezone: string): string {
+  const text = String(value);
+  if (key === "reasonCode") return PRACTICE_REASON_LABELS[text as keyof typeof PRACTICE_REASON_LABELS] ?? text;
+  if (key === "fromStatus" || key === "toStatus") return APPOINTMENT_STATUS_LABELS[text as keyof typeof APPOINTMENT_STATUS_LABELS] ?? text;
+  if (key === "oldStart" || key === "newStart") return formatWhen(text, timezone);
+  return text;
 }
 
 export default async function PracticeAppointmentDetailPage({
@@ -118,18 +137,8 @@ export default async function PracticeAppointmentDetailPage({
               {event.metadata && Object.keys(event.metadata).length > 0 ? (
                 <p className="text-text-muted">
                   {Object.entries(event.metadata)
-                    .filter(([key]) =>
-                      [
-                        "fromStatus",
-                        "toStatus",
-                        "cancelledBy",
-                        "reasonCode",
-                        "reason",
-                        "oldStart",
-                        "newStart",
-                      ].includes(key),
-                    )
-                    .map(([key, value]) => `${key}: ${String(value)}`)
+                    .filter(([key, value]) => HISTORY_LABELS[key] !== undefined && value !== null && value !== "")
+                    .map(([key, value]) => `${HISTORY_LABELS[key]}: ${historyValue(key, value, appointment.timezone)}`)
                     .join(" · ")}
                 </p>
               ) : null}
@@ -139,6 +148,10 @@ export default async function PracticeAppointmentDetailPage({
         <p className="mt-8 text-sm">
           <Link className="underline" href="/psychologist/practice/appointments">
             Back to appointments
+          </Link>
+          {" · "}
+          <Link className="underline" href={`/psychologist/practice/appointments/calendar?view=day&date=${appointment.date}`}>
+            View this day in the calendar
           </Link>
         </p>
       </Container>

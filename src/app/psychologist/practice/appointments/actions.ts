@@ -7,14 +7,13 @@ import type { IdentityContext } from "@/lib/identity/context";
 import type { AuthorizationPrincipal } from "@/lib/identity/authorization";
 import {
   acceptRescheduleAppointment,
-  cancelAppointment,
   completeAppointment,
   confirmAppointment,
   declineRescheduleAppointment,
   markAppointmentNoShow,
-  rejectAppointment,
-  rescheduleAppointment,
 } from "@/lib/appointments/lifecycle";
+import { listPracticeCalendar } from "@/lib/appointments/practice-calendar";
+import { cancelWithReason, declineWithOptionalReason, rescheduleWithReason } from "@/lib/appointments/practice-operations";
 import {
   getPracticeAppointmentDetail,
   listPracticeAppointments,
@@ -38,6 +37,11 @@ export async function loadPracticeAppointmentsPage(input: {
 }) {
   const session = await requirePracticeAppointmentsSession();
   return listPracticeAppointments(session.ctx, session.principal, input);
+}
+
+export async function loadPracticeCalendarPage(input: { view?: string; date?: string }) {
+  const session = await requirePracticeAppointmentsSession();
+  return listPracticeCalendar(session.ctx, session.principal, input);
 }
 
 export async function loadPracticeAppointmentPage(publicId: string) {
@@ -85,14 +89,16 @@ export async function confirmAppointmentAction(input: {
 export async function rejectAppointmentAction(input: {
   publicId: string;
   expectedVersion: number;
+  reasonCode?: string;
   reasonNote?: string;
 }): Promise<PracticeActionResult> {
   return mutate(async (ctx, principal, ip) => {
-    const result = await rejectAppointment(ctx, {
+    const result = await declineWithOptionalReason(ctx, {
       principal,
       ipAddress: ip,
       publicId: input.publicId,
       expectedVersion: input.expectedVersion,
+      reasonCode: input.reasonCode,
       reasonNote: input.reasonNote,
     });
     if (!result.ok) {
@@ -109,7 +115,7 @@ export async function cancelAppointmentAction(input: {
   reasonNote?: string;
 }): Promise<PracticeActionResult> {
   return mutate(async (ctx, principal, ip) => {
-    const result = await cancelAppointment(ctx, {
+    const result = await cancelWithReason(ctx, {
       principal,
       ipAddress: ip,
       publicId: input.publicId,
@@ -164,14 +170,18 @@ export async function rescheduleAppointmentAction(input: {
   publicId: string;
   expectedVersion: number;
   requestedStart: string;
+  reasonCode?: string;
+  reasonNote?: string;
 }): Promise<PracticeActionResult> {
   return mutate(async (ctx, principal, ip) => {
-    const result = await rescheduleAppointment(ctx, {
+    const result = await rescheduleWithReason(ctx, {
       principal,
       ipAddress: ip,
       publicId: input.publicId,
       expectedVersion: input.expectedVersion,
       requestedStart: input.requestedStart,
+      reasonCode: input.reasonCode,
+      reasonNote: input.reasonNote,
     });
     if (!result.ok) {
       return { ok: false, message: result.message };

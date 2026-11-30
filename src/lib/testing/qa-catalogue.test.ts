@@ -42,6 +42,7 @@ function makeSourceRepo(sha?: string) {
     `${HEADER}| TC-AVL-001 | F | executed sample | - | DATABASE | AUTOMATED | src/sample.test.ts | EXECUTED | PASS | ${cited} | 2026-11-30 |\n`,
   );
   writeFileSync(join(dir, "docs/qa/test-cases/patients.md"), HEADER);
+  writeFileSync(join(dir, "docs/qa/test-cases/appointments.md"), HEADER);
   writeFileSync(join(dir, "docs/qa/test-cases/enquiry.md"), `${HEADER}| TC-ENQ-001 | F | planned sample | - | FUNCTIONAL | PLANNED | - | PLANNED | - | - | - |\n`);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "second");

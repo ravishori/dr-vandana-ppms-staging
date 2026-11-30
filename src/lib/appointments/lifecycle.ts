@@ -999,6 +999,8 @@ export async function rescheduleAppointment(
         appointmentPublicId: appointment.publicId,
         oldStart,
         newStart: structural.startsAt.toISOString(),
+        reasonCode: sanitizeReasonCode(input.reasonCode),
+        reason: sanitizeOperationalNote(input.reasonNote),
       },
       hooks: input.hooks,
     });
