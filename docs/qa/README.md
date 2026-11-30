@@ -9,6 +9,7 @@ actually run, with the exact commit SHA of every executed result. `npm run qa:va
 | Area | Meaning | File |
 |---|---|---|
 | `AVL` | M14 availability management | `test-cases/availability.md` |
+| `PAT` | Patient management | `test-cases/patients.md` |
 | `ENQ` | Enquiry and appointment-request modules A and B (design `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md` section 10) | `test-cases/enquiry.md` |
 
 Automated tests carry their ID at the start of the test title, for example `it("[TC-AVL-001] a booking racing ...")`.

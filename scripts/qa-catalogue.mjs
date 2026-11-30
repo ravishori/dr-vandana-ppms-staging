@@ -14,8 +14,8 @@ const TYPES = ["FUNCTIONAL", "AUTHORIZATION", "MFA", "DATA_PROTECTION", "LIFECYC
 const AUTOMATION = ["AUTOMATED", "PLANNED", "MANUAL"];
 const STATUS = ["PLANNED", "EXECUTED"];
 const RESULT = ["PASS", "FAIL"];
-const AREAS = { AVL: "availability.md", ENQ: "enquiry.md" };
-const ID_RE = /^TC-(AVL|ENQ)-(\d{3})$/;
+const AREAS = { AVL: "availability.md", ENQ: "enquiry.md", PAT: "patients.md" };
+const ID_RE = /^TC-(AVL|ENQ|PAT)-(\d{3})$/;
 
 function commitExists(sha) {
   try {
@@ -76,7 +76,7 @@ else {
       total++;
       const m = ID_RE.exec(c.ID);
       if (!m) {
-        errors.push(`${where}: ID must match TC-(AVL|ENQ)-nnn`);
+        errors.push(`${where}: ID must match TC-(AVL|ENQ|PAT)-nnn`);
         continue;
       }
       if (AREAS[m[1]] !== row.file) errors.push(`${where}: belongs in ${AREAS[m[1]]}`);
