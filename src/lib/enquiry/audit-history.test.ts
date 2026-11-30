@@ -69,14 +69,14 @@ describe("audit_logs integrity (S2-A, PGlite)", () => {
       assert.equal(row.actor_db_role, "postgres", "the login role is recorded by the database");
       assert.equal(row.correlation_id, null);
     }
-    // a caller cannot forge the database role it is recorded under
+    // a caller cannot forge the database role it is recorded under, and cannot choose the identity-source label
     await client.query(
-      "INSERT INTO audit_logs (id, actor_user_id, action, result, created_at, actor_db_role, actor_identity_source) VALUES ($1, NULL, 'S2A_FORGE', 'SUCCESS', now(), 'someone_else', 'database_session')",
+      "INSERT INTO audit_logs (id, actor_user_id, action, result, created_at, actor_db_role) VALUES ($1, NULL, 'S2A_FORGE', 'SUCCESS', now(), 'someone_else')",
       [randomUUID()],
     );
     const forged = (await client.query("SELECT actor_db_role, actor_identity_source FROM audit_logs WHERE action = 'S2A_FORGE'")).rows[0];
     assert.equal(forged.actor_db_role, "postgres", "a supplied role is overwritten");
-    assert.equal(forged.actor_identity_source, "database_session", "the label is a claim and may be set to a valid value");
+    assert.equal(forged.actor_identity_source, "system", "the label is derived by the database (no actor user: system)");
     // the correlation id can come from the transaction setting
     await client.exec("SELECT set_config('ppms.correlation_id', 'req-0001', false)");
     await appendAuditLog(w.ctx, { action: "S2A_CORRELATED", result: "SUCCESS" });
@@ -105,17 +105,17 @@ describe("audit_logs integrity (S2-A, PGlite)", () => {
         "INSERT INTO audit_logs (id, action, result, created_at, metadata, actor_identity_source, correlation_id) VALUES ($1, 'S2A_META', 'SUCCESS', now(), $2::jsonb, $3, $4)",
         [randomUUID(), metadata === null ? null : JSON.stringify(metadata), extra.source ?? null, extra.correlation ?? null],
       );
-    await put({ reason: "ok", count: 3, nested: { email: "nested keys are not inspected" } });
+    await put({ reason: "ok", count: 3, nested: { fine: "safe nested data" } });
     await put(null);
     await put([1, 2]);
     for (const key of ["password", "passwordHash", "mfa_secret", "otpCode", "accessToken", "mobile", "phone_number", "email", "emailAddress", "message", "note", "internalNotes", "full_name", "fullName", "encryptionKey", "apiKey", "cookie", "recoveryCode", "authorization"]) {
       await refused(put({ [key]: "synthetic" }), /audit_logs_metadata_safe_check/);
     }
-    await refused(put({ ok: 1 }, { source: "root" }), /audit_logs_identity_source_check/);
+    await refused(put({ ok: 1 }, { source: "root" }), /derived by the database/);
     for (const bad of ["has space", "x".repeat(65), "semi;colon", "new\nline"]) {
       await refused(put({ ok: 1 }, { correlation: bad }), /audit_logs_correlation_id_check/);
     }
-    await put({ ok: 1 }, { source: "database_session", correlation: "abc-123_.:x" });
+    await put({ ok: 1 }, { source: "system", correlation: "abc-123_.:x" });
   });
 
   it("[TC-ENQ-087] the 0010 audit objects are the definitions verified by schema verification", async () => {

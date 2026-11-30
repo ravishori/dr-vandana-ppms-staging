@@ -421,7 +421,7 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
     return (await client.query(query)).rows.map((r) => String(r.n));
   };
 
-  it("[TC-ENQ-054] creates the enquiry tables (0009) and the audit and history objects (0010), is idempotent, rolls back in order to the prior schema and re-applies", async () => {
+  it("[TC-ENQ-054] creates the enquiry tables (0009), the audit and history objects (0010) and the hardening (0011), is idempotent, rolls back in order to the prior schema and re-applies", async () => {
     const db = new PGlite(); // bare database: no seeded audit rows, so the guarded 0010 down file may run
     try {
       await applyIdentityMigrationSql((sql) => db.exec(sql));
@@ -436,12 +436,17 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
 
       await client.exec(migration("0009_enquiry_core.sql")); // idempotent re-runs on the same schema
       await client.exec(migration("0010_audit_integrity_confirmation_history.sql"));
+      await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
       assert.deepEqual(await names(client, "tables"), tables);
       assert.deepEqual(await names(client, "triggers"), triggers);
       assert.deepEqual(await names(client, "functions"), functions);
       assert.deepEqual(await columnsOfAudit(), auditColumns);
 
-      // 0010 comes off first
+      // 0011 comes off first (functions only), then 0010
+      await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.down.sql"));
+      await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.down.sql")); // idempotent down
+      assert.deepEqual(await names(client, "functions"), functions, "0011 down restores the 0010 function set");
+      await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
       await client.exec(migration("0010_audit_integrity_confirmation_history.down.sql"));
       assert.deepEqual(await names(client, "tables"), tables.filter((t) => t !== "appointment_request_confirmations"));
       assert.ok(!(await names(client, "triggers")).some((t) => /^audit_logs_|^appointment_request_confirmations_|confirmation_evidence_guard|confirmation_history/.test(t)));
@@ -462,6 +467,7 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
 
       await client.exec(migration("0009_enquiry_core.sql"));
       await client.exec(migration("0010_audit_integrity_confirmation_history.sql"));
+      await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
       assert.deepEqual(await names(client, "tables"), tables, "re-applied schema equals the original");
       assert.deepEqual(await names(client, "triggers"), triggers);
       assert.deepEqual(await names(client, "functions"), functions);
@@ -471,15 +477,16 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
     }
   });
 
-  it("[TC-ENQ-057] migrations 0001-0008 are unchanged and 0009 is pinned (content hashes); 0010 does not exist yet", () => {
+  it("[TC-ENQ-057] migrations 0001-0008 are unchanged and 0009 is pinned (content hashes); 0010 and 0011 are pinned", () => {
     const expected: Record<string, string> = JSON.parse(readFileSync(join(process.cwd(), "src/lib/enquiry/migration-hashes.json"), "utf8"));
     for (const [file, hash] of Object.entries(expected)) {
       const text = readFileSync(join(process.cwd(), "drizzle", file), "utf8").replace(/\r\n/g, "\n");
       assert.equal(createHash("sha256").update(text).digest("hex"), hash, `${file} changed`);
     }
-    assert.equal(Object.keys(expected).length, 20, "ten migrations and their down files");
+    assert.equal(Object.keys(expected).length, 22, "eleven migrations and their down files");
     assert.ok("0009_enquiry_core.sql" in expected && "0009_enquiry_core.down.sql" in expected);
     assert.ok("0010_audit_integrity_confirmation_history.sql" in expected && "0010_audit_integrity_confirmation_history.down.sql" in expected);
+    assert.ok("0011_s2a_audit_metadata_identity_hardening.sql" in expected && "0011_s2a_audit_metadata_identity_hardening.down.sql" in expected);
     assert.throws(() => readFileSync(join(process.cwd(), "drizzle", "0010_enquiry_outbox_and_retention.sql")));
   });
 });

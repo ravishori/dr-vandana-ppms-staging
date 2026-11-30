@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import { verifyEnquiryApplicationRole, verifyEnquirySchema } from "@/lib/enquiry/schema-verification";
+import { FIXED_SEARCH_PATH_FUNCTIONS, verifyEnquiryApplicationRole, verifyEnquirySchema } from "@/lib/enquiry/schema-verification";
 import { createTestEnquiryKeyring, insertSql, validRequestRow, type Row } from "@/lib/enquiry/test-support";
 import { seedIdentityCatalog } from "@/lib/identity/catalog";
 import { applyIdentityMigrationSql, practiceSchema, type IdentityDb } from "@/lib/identity/db";
@@ -21,6 +23,7 @@ const APP_ROLE = "ppms_s2a_app_role";
 const ATTACKER_ROLE = "ppms_s2a_attacker_role";
 const TEST_ROLES = [APP_ROLE, ATTACKER_ROLE];
 const EVIL_SCHEMA = "s2a_evil_schema";
+const migration = (name: string) => readFileSync(join(process.cwd(), "drizzle", name), "utf8");
 
 describe("S2-A on real PostgreSQL: audit integrity, confirmation history and adversarial roles", { skip: !enabled }, () => {
   let sql: ReturnType<typeof postgres>;
@@ -284,6 +287,209 @@ describe("S2-A on real PostgreSQL: audit integrity, confirmation history and adv
     assert.ok(final === "CANCELLED", "a cancelled request cannot be un-cancelled by the racing re-confirmation");
   });
 
+  it("[TC-ENQ-089] on real PostgreSQL the identity source is derived by the database for the runtime role; supplied values are refused and nothing is persisted", async () => {
+    const admin = people.administrator;
+    const put = (tag: string, actor: string | null, source: string | null) =>
+      as(APP_ROLE, (tx) =>
+        tx.unsafe("INSERT INTO audit_logs (id, actor_user_id, action, result, created_at, actor_identity_source) VALUES ($1, $2, $3, 'SUCCESS', now(), $4)", [randomUUID(), actor, tag, source] as never[]),
+      );
+    const row = async (tag: string) => sql`SELECT actor_user_id, actor_identity_source, actor_db_role FROM audit_logs WHERE action = ${tag}`;
+    await put("S2A_PG_SRC_1", admin, null);
+    await put("S2A_PG_SRC_2", admin, "application_asserted");
+    await put("S2A_PG_SRC_7", null, "system");
+    await put("S2A_PG_SRC_7B", null, null);
+    assert.deepEqual((await row("S2A_PG_SRC_1")).map((r) => [r.actor_identity_source, r.actor_db_role]), [["application_asserted", APP_ROLE]]);
+    assert.deepEqual((await row("S2A_PG_SRC_2")).map((r) => r.actor_identity_source), ["application_asserted"]);
+    assert.deepEqual((await row("S2A_PG_SRC_7")).map((r) => r.actor_identity_source), ["system"]);
+    assert.deepEqual((await row("S2A_PG_SRC_7B")).map((r) => [r.actor_identity_source, r.actor_db_role]), [["system", APP_ROLE]]);
+    const refusedCases: [string, string | null, string | null][] = [
+      ["S2A_PG_SRC_3", admin, "system"],
+      ["S2A_PG_SRC_4", admin, "database_session"],
+      ["S2A_PG_SRC_5", null, "application_asserted"],
+      ["S2A_PG_SRC_6", null, "database_session"],
+      ["S2A_PG_SRC_8", admin, "root"],
+    ];
+    for (const [tag, actor, source] of refusedCases) {
+      await refused(put(tag, actor, source), /derived by the database and cannot be supplied/);
+      assert.equal((await row(tag)).length, 0, `${tag}: nothing persisted`);
+    }
+    // attribution cannot be changed afterwards, by the runtime role or by an over-privileged role
+    await refused(as(APP_ROLE, (tx) => tx`UPDATE audit_logs SET actor_identity_source = 'system' WHERE action = 'S2A_PG_SRC_1'`), /permission denied/);
+    await refused(as(ATTACKER_ROLE, (tx) => tx`UPDATE audit_logs SET actor_identity_source = 'system', actor_db_role = 'x' WHERE action = 'S2A_PG_SRC_1'`), /audit_logs is append-only/);
+    assert.deepEqual((await row("S2A_PG_SRC_1")).map((r) => [r.actor_identity_source, r.actor_db_role]), [["application_asserted", APP_ROLE]]);
+  });
+
+  it("[TC-ENQ-090] on real PostgreSQL the runtime role cannot persist nested, array or deep sensitive metadata even when it bypasses the application filter", async () => {
+    const SECRET = "SYNTHETIC_SECRET_VALUE";
+    const put = (metadata: unknown) =>
+      as(APP_ROLE, (tx) =>
+        tx.unsafe("INSERT INTO audit_logs (id, action, result, created_at, metadata) VALUES ($1, 'S2A_PG_META', 'SUCCESS', now(), $2::jsonb)", [randomUUID(), JSON.stringify(metadata)] as never[]),
+      );
+    const unsafe: [string, unknown][] = [
+      ["top-level", { password: SECRET }],
+      ["nested object", { a: { b: { apiKey: SECRET } } }],
+      ["array of objects", { a: [{ ok: 1 }, { otp: SECRET }] }],
+      ["nested arrays", { a: [[{ token: SECRET }]] }],
+      ["top-level array", [{ cookie: SECRET }]],
+      ["mixed safe and unsafe", { safe: { fine: [1, { ok: true }] }, bad: { list: [{ note: SECRET }] } }],
+      ["deep", { l1: { l2: { l3: { l4: { l5: [{ l6: { Recovery_Code: SECRET } }] } } } } }],
+      ["case and separator variants", { x: { "E-Mail": SECRET, FULL_NAME: SECRET } }],
+      ["exact keys", { x: [{ SESSION: SECRET }, { Code: SECRET }] }],
+    ];
+    for (const [label, metadata] of unsafe) {
+      await assert.rejects(put(metadata), (error: Error) => {
+        assert.match(error.message, /audit_logs_metadata_safe_check/, label);
+        assert.ok(!error.message.includes(SECRET), `${label}: the error message does not echo the value`);
+        return true;
+      });
+    }
+    assert.equal((await sql`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'S2A_PG_META'`)[0].n, 0, "nothing unsafe was persisted");
+    const safe: unknown[] = [{ n: null, t: true, f: false, num: 3.5, text: "ordinary", list: [1, "two", null, { ok: false }], nested: { a: { b: [] } } }, {}, [], "text", 7, null];
+    for (const metadata of safe) await put(metadata);
+    assert.equal((await sql`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'S2A_PG_META'`)[0].n, safe.length);
+  });
+
+  it("[TC-ENQ-091] SECURITY DEFINER functions: owner, fixed search path, and objects planted in public or hostile schemas cannot change what they do", async () => {
+    // 1. inspect every S2-A function and the trust boundary
+    const fns = await sql`SELECT p.proname AS name, p.prosecdef AS secdef, coalesce(p.proconfig::text, '') AS config, pg_get_userbyid(p.proowner) AS owner
+                          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' ORDER BY 1`;
+    const tableOwner = (await sql`SELECT pg_get_userbyid(relowner) AS o FROM pg_class WHERE oid = 'audit_logs'::regclass`)[0].o;
+    for (const name of FIXED_SEARCH_PATH_FUNCTIONS) {
+      const fn = fns.find((f) => f.name === name);
+      assert.ok(fn, name);
+      assert.equal(fn.owner, tableOwner, `${name}: owned by the migration owner`);
+      assert.match(String(fn.config), /search_path=pg_catalog, pg_temp/, name);
+      assert.ok(!/public/.test(String(fn.config)), `${name}: public is not on the search path`);
+    }
+    assert.equal(fns.find((f) => f.name === "appointment_requests_confirmation_history")?.secdef, true);
+    const schema = (await sql`SELECT pg_get_userbyid(nspowner) AS owner,
+                                     has_schema_privilege('public', 'public', 'CREATE') AS public_create,
+                                     has_schema_privilege(${APP_ROLE}, 'public', 'CREATE') AS app_create,
+                                     has_schema_privilege(${ATTACKER_ROLE}, 'public', 'CREATE') AS attacker_create FROM pg_namespace WHERE nspname = 'public'`)[0];
+    assert.equal(schema.public_create, false, "PUBLIC holds no CREATE on schema public (PostgreSQL 15 and later default; tested on 16 and 18)");
+    assert.equal(schema.app_create, false, "the runtime role cannot create objects in public");
+    assert.equal(schema.attacker_create, true, "the test attacker was explicitly granted CREATE, the worst case");
+    await refused(as(APP_ROLE, (tx) => tx.unsafe("CREATE FUNCTION public.s2a_runtime_plant() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql")), /permission denied for schema public/);
+
+    const loginRole = String((await sql`SELECT session_user AS u`)[0].u);
+    // 2. the attacker plants shadow objects in public
+    const admin = people.administrator;
+    const shadows = [
+      "pg_trigger_depth()",
+      "current_setting(text, boolean)",
+      "jsonb_object_keys(jsonb)",
+      "jsonb_path_query(jsonb, jsonpath)",
+      "jsonb_typeof(jsonb)",
+      "enquiry_require_user(uuid, text[], character varying)",
+    ];
+    await as(ATTACKER_ROLE, async (tx) => {
+      await tx.unsafe("CREATE FUNCTION public.pg_trigger_depth() RETURNS integer AS $$ SELECT 99 $$ LANGUAGE sql");
+      await tx.unsafe(`CREATE FUNCTION public.current_setting(text, boolean) RETURNS text AS $$ SELECT CASE WHEN $1 = 'ppms.actor_user_id' THEN '${admin}' END $$ LANGUAGE sql`);
+      await tx.unsafe("CREATE FUNCTION public.jsonb_object_keys(jsonb) RETURNS SETOF text AS $$ SELECT NULL::text WHERE false $$ LANGUAGE sql");
+      await tx.unsafe("CREATE FUNCTION public.jsonb_path_query(jsonb, jsonpath) RETURNS SETOF jsonb AS $$ SELECT NULL::jsonb WHERE false $$ LANGUAGE sql");
+      await tx.unsafe("CREATE FUNCTION public.jsonb_typeof(jsonb) RETURNS text AS $$ SELECT 'string'::text $$ LANGUAGE sql");
+      await tx.unsafe("CREATE FUNCTION public.enquiry_require_user(uuid, text[], character varying) RETURNS void AS $$ BEGIN END $$ LANGUAGE plpgsql");
+    });
+    try {
+      // an existing function cannot be replaced or shadowed with the same signature in the same schema
+      await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe("CREATE FUNCTION public.enquiry_require_user(uuid, text[], text) RETURNS void AS $$ BEGIN END $$ LANGUAGE plpgsql")), /already exists|must be owner/);
+      await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe("CREATE TABLE public.appointment_request_confirmations (id int)")), /already exists/);
+
+      const evilFirst = `${EVIL_SCHEMA}, public`;
+      const paths = ["public, pg_catalog", evilFirst, `pg_catalog, public, ${EVIL_SCHEMA}`, `${EVIL_SCHEMA}, public, pg_catalog`];
+      await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS ${EVIL_SCHEMA} AUTHORIZATION ${ATTACKER_ROLE}`);
+      for (const path of paths) {
+        const request = validRequestRow(ring, { status: "CONFIRMED", confirmed_at: T1, confirmed_by_user_id: people.psychologist });
+        await insertRequest(request);
+        // a. a direct history insert is refused even though the attacker holds INSERT and planted pg_trigger_depth()
+        await refused(
+          as(ATTACKER_ROLE, async (tx) => {
+            await tx.unsafe(`SET LOCAL search_path = ${path}`);
+            await tx`INSERT INTO appointment_request_confirmations (id, appointment_request_id, sequence_no, event_type, from_status, to_status, actor_user_id, actor_identity_source, db_role, occurred_at, confirmed_at)
+                     VALUES (${randomUUID()}, ${request.id as string}, 7, 'CONFIRMED', 'X', 'CONFIRMED', ${people.psychologist}, 'application_asserted', 'forged', now(), now())`;
+          }),
+          /written only by the appointment_requests history trigger/,
+        );
+        // b. a STAFF actor is refused although the planted current_setting() would name an administrator
+        await refused(
+          as(ATTACKER_ROLE, async (tx) => {
+            await tx.unsafe(`SET LOCAL search_path = ${path}`);
+            await tx.unsafe(`SELECT set_config('ppms.actor_user_id', '${people.staff}', true)`);
+            await tx.unsafe(`UPDATE appointment_requests SET status = 'CANCELLED', status_changed_at = '${T2}', updated_at = '${T2}' WHERE id = '${request.id}'`);
+          }),
+          AUTH,
+        );
+        // c. sensitive metadata is refused at top level and nested although the metadata guard's helper functions were planted
+        for (const metadata of [{ password: "x" }, { a: [{ b: { token: "x" } }] }]) {
+          await refused(
+            as(ATTACKER_ROLE, async (tx) => {
+              await tx.unsafe(`SET LOCAL search_path = ${path}`);
+              await tx.unsafe("INSERT INTO audit_logs (id, action, result, created_at, metadata) VALUES ($1, 'S2A_PG_SHADOW', 'SUCCESS', now(), $2::jsonb)", [randomUUID(), JSON.stringify(metadata)] as never[]);
+            }),
+            /audit_logs_metadata_safe_check/,
+          );
+        }
+        // d. the legitimate path still works under the hostile search path, and records the authenticated role
+        await as(ATTACKER_ROLE, async (tx) => {
+          await tx.unsafe(`SET LOCAL search_path = ${path}`);
+          await tx.unsafe(`SELECT set_config('ppms.actor_user_id', '${people.psychologist}', true)`);
+          await tx.unsafe(`UPDATE appointment_requests SET status = 'CANCELLED', status_changed_at = '${T2}', updated_at = '${T2}' WHERE id = '${request.id}'`);
+        });
+        const rows = await history(request.id);
+        assert.deepEqual(rows.map((r) => [r.event_type, r.actor_user_id, r.db_role]), [["CONFIRMED", people.psychologist, loginRole], ["CANCELLED", people.psychologist, ATTACKER_ROLE]], path);
+      }
+      assert.equal((await sql`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'S2A_PG_SHADOW'`)[0].n, 0);
+
+      // e. the function owner (a superuser here) is equally unaffected by planted objects
+      const ownerRequest = validRequestRow(ring, { status: "CONFIRMED", confirmed_at: T1, confirmed_by_user_id: people.psychologist });
+      await insertRequest(ownerRequest);
+      await refused(
+        sql.begin(async (tx) => {
+          await tx.unsafe("SET LOCAL search_path = public, pg_catalog");
+          await tx.unsafe(`SELECT set_config('ppms.actor_user_id', '${people.staff}', true)`);
+          await tx.unsafe(`UPDATE appointment_requests SET status = 'CANCELLED', status_changed_at = '${T2}', updated_at = '${T2}' WHERE id = '${ownerRequest.id}'`);
+        }),
+        AUTH,
+      );
+
+      // f. BEFORE/AFTER evidence: with 0011 rolled back (the 0010 definitions), the same planted objects defeat two invoker-side
+      //    guards. Everything runs in a transaction that is rolled back, so no forged row remains.
+      class Rollback extends Error {}
+      await sql.unsafe(migration("0011_s2a_audit_metadata_identity_hardening.down.sql"));
+      try {
+        const demo = await sql.begin(async (tx) => {
+          const request = validRequestRow(ring, { status: "CONFIRMED", confirmed_at: T1, confirmed_by_user_id: people.psychologist });
+          const q = insertSql("appointment_requests", request);
+          await tx.unsafe(q.text, q.values as never[]);
+          await tx.unsafe(`SET LOCAL SESSION AUTHORIZATION ${ATTACKER_ROLE}`);
+          await tx.unsafe("SET LOCAL search_path = public, pg_catalog");
+          await tx`INSERT INTO appointment_request_confirmations (id, appointment_request_id, sequence_no, event_type, from_status, to_status, actor_user_id, actor_identity_source, db_role, occurred_at, confirmed_at)
+                   VALUES (${randomUUID()}, ${request.id as string}, 7, 'CONFIRMED', 'X', 'CONFIRMED', ${people.psychologist}, 'application_asserted', 'forged', now(), now())`;
+          await tx.unsafe("INSERT INTO audit_logs (id, action, result, created_at, metadata) VALUES ($1, 'S2A_PG_DEMO', 'SUCCESS', now(), $2::jsonb)", [randomUUID(), JSON.stringify({ password: "x" })] as never[]);
+          const forged = Number((await tx`SELECT count(*)::int AS n FROM appointment_request_confirmations WHERE db_role = 'forged'`)[0].n);
+          const leaked = Number((await tx`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'S2A_PG_DEMO'`)[0].n);
+          const result = { forged, leaked };
+          throw Object.assign(new Rollback("rolled back on purpose"), { result });
+        }).catch((error: Error & { result?: { forged: number; leaked: number } }) => {
+          if (error instanceof Rollback) return error.result;
+          throw error;
+        });
+        assert.deepEqual(demo, { forged: 1, leaked: 1 }, "before 0011 the planted objects bypass the history insert guard and the top-level metadata guard (documented defect class)");
+      } finally {
+        await sql.unsafe(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
+      }
+      assert.equal((await sql`SELECT count(*)::int AS n FROM appointment_request_confirmations WHERE db_role = 'forged'`)[0].n, 0, "the demonstration left no forged row");
+      assert.equal((await sql`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'S2A_PG_DEMO'`)[0].n, 0);
+      // an overload of a guarded function planted in public is flagged by schema verification, and is clean once removed
+      assert.deepEqual(failing(await verify()), ["function-search-path:enquiry_require_user"]);
+      await sql.unsafe("DROP FUNCTION public.enquiry_require_user(uuid, text[], character varying)");
+      assert.deepEqual(failing(await verify()), []);
+    } finally {
+      for (const signature of shadows) await sql.unsafe(`DROP FUNCTION IF EXISTS public.${signature}`);
+      await sql.unsafe(`DROP SCHEMA IF EXISTS ${EVIL_SCHEMA} CASCADE`);
+    }
+  });
+
   it("[TC-ENQ-087] schema verification passes, the application-role check passes the intended role and flags the over-privileged one, and tampering is detected on real PostgreSQL", async () => {
     assert.deepEqual(failing(await verify()), []);
     assert.deepEqual(failing(await verifyRole(APP_ROLE)), [], "the least-privilege runtime role passes");
@@ -298,8 +504,11 @@ describe("S2-A on real PostgreSQL: audit integrity, confirmation history and adv
     assert.deepEqual(failing(await verify()), ["privilege:public-cannot-alter-audit-or-history"]);
     await sql.unsafe("REVOKE UPDATE ON audit_logs FROM PUBLIC");
     await sql.unsafe("ALTER FUNCTION appointment_requests_confirmation_history() RESET search_path");
-    assert.deepEqual(failing(await verify()), ["function:appointment_requests_confirmation_history"]);
+    assert.deepEqual(failing(await verify()), ["function:appointment_requests_confirmation_history", "function-search-path:appointment_requests_confirmation_history"]);
+    // a path that still names public is refused as well (the S2-A guarantee is "pg_catalog, pg_temp" only)
     await sql.unsafe("ALTER FUNCTION appointment_requests_confirmation_history() SET search_path = pg_catalog, public");
+    assert.deepEqual(failing(await verify()), ["function-search-path:appointment_requests_confirmation_history"]);
+    await sql.unsafe("ALTER FUNCTION appointment_requests_confirmation_history() SET search_path = pg_catalog, pg_temp");
     await sql.unsafe("DROP TRIGGER appointment_requests_confirmation_history ON appointment_requests");
     assert.ok(failing(await verify()).includes("trigger:appointment_requests_confirmation_history"));
     await sql.unsafe(

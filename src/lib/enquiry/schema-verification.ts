@@ -141,6 +141,18 @@ export const ENQUIRY_TRIGGERS: readonly TriggerSpec[] = [
   { name: "appointment_requests_confirmation_history", table: "appointment_requests", events: ["insert", "update"], level: "row", fn: "appointment_requests_confirmation_history", timing: "after" },
 ];
 
+/** Functions whose search_path must be exactly pg_catalog, pg_temp ("public" is never searched; S2-A hardening, migration 0011). */
+export const FIXED_SEARCH_PATH_FUNCTIONS = [
+  "enquiry_require_user",
+  "audit_metadata_is_safe",
+  "audit_logs_integrity_insert",
+  "audit_logs_immutable",
+  "appointment_request_confirmations_insert_guard",
+  "appointment_request_confirmations_immutable",
+  "appointment_requests_confirmation_evidence_guard",
+  "appointment_requests_confirmation_history",
+] as const;
+
 export const ENQUIRY_FUNCTIONS = [
   { name: "enquiry_require_user", securityDefiner: false },
   { name: "enquiry_transition_allowed", securityDefiner: false },
@@ -187,6 +199,13 @@ const AUDIT_PRIVILEGE_SQL =
   "SELECT has_table_privilege('public', 'audit_logs', 'UPDATE') AS audit_update, has_table_privilege('public', 'audit_logs', 'DELETE') AS audit_delete, has_table_privilege('public', 'audit_logs', 'TRUNCATE') AS audit_truncate, has_table_privilege('public', 'appointment_request_confirmations', 'SELECT') AS history_select, has_table_privilege('public', 'appointment_request_confirmations', 'INSERT') AS history_insert, has_table_privilege('public', 'appointment_request_confirmations', 'UPDATE') AS history_update, has_table_privilege('public', 'appointment_request_confirmations', 'DELETE') AS history_delete";
 const REDACT_PRIVILEGE_SQL =
   "SELECT has_function_privilege('public', 'enquiry_activity_redact_note(uuid, uuid)', 'EXECUTE') AS allowed";
+const METADATA_PROBE_SQL =
+  `SELECT public.audit_metadata_is_safe('{"password":"x"}'::jsonb) AS top,
+          public.audit_metadata_is_safe('{"a":{"b":{"apiKey":"x"}}}'::jsonb) AS nested,
+          public.audit_metadata_is_safe('{"a":[{"ok":1},{"otp":"x"}]}'::jsonb) AS "inArray",
+          public.audit_metadata_is_safe('[[{"token":"x"}]]'::jsonb) AS "arrayOfArrays",
+          public.audit_metadata_is_safe('{"l1":{"l2":{"l3":{"l4":[{"l5":{"Recovery_Code":"x"}}]}}}}'::jsonb) AS deep,
+          public.audit_metadata_is_safe('{"count":3,"flag":true,"none":null,"list":[1,"two",{"ok":false}]}'::jsonb) AS safe`;
 const HELPER_PRIVILEGE_SQL =
   "SELECT has_function_privilege('public', 'enquiry_require_user(uuid, text[], text)', 'EXECUTE') AS allowed";
 
@@ -256,6 +275,7 @@ export async function verifyEnquirySchema(query: SchemaQueryFn): Promise<SchemaV
   const helperRows = await safe(query, HELPER_PRIVILEGE_SQL);
   const owners = (await safe(query, TABLE_OWNER_SQL)) ?? [];
   const auditPrivileges = await safe(query, AUDIT_PRIVILEGE_SQL);
+  const metadataProbe = await safe(query, METADATA_PROBE_SQL);
   const columns = (await safe(query, COLUMN_CATALOG_SQL)) ?? [];
   const activitiesOwner = owners.find((row) => row.name === "enquiry_activities")?.owner;
   const redactFunction = functions.find((row) => row.name === "enquiry_activity_redact_note");
@@ -273,6 +293,22 @@ export async function verifyEnquirySchema(query: SchemaQueryFn): Promise<SchemaV
       const ok = row !== undefined && Boolean(row.secdef) === spec.securityDefiner && (!spec.securityDefiner || /search_path=/.test(config));
       return [{ name: `function:${spec.name}`, status: ok ? "PASS" : "FAIL" }];
     }),
+    ...FIXED_SEARCH_PATH_FUNCTIONS.map((name): SchemaCheck => {
+      // every function of that name must be fixed: an extra overload planted in public is not accepted
+      const candidates = functions.filter((candidate) => candidate.name === name);
+      const ok = candidates.length > 0 && candidates.every((row) => typeof row.config === "string" && /^\{"?search_path=pg_catalog, pg_temp"?\}$/.test(row.config));
+      return { name: `function-search-path:${name}`, status: ok ? "PASS" : "FAIL" };
+    }),
+    // behavioural probe of the pure metadata guard: nested, array and array-of-array sensitive keys must be refused, safe data accepted
+    {
+      name: "behaviour:audit-metadata-guard-is-recursive",
+      status:
+        metadataProbe !== null && metadataProbe.length === 1 &&
+        metadataProbe[0].top === false && metadataProbe[0].nested === false && metadataProbe[0].inArray === false &&
+        metadataProbe[0].arrayOfArrays === false && metadataProbe[0].deep === false && metadataProbe[0].safe === true
+          ? "PASS"
+          : "FAIL",
+    },
     {
       name: "privilege:public-has-no-truncate",
       status:
