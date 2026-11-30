@@ -35,6 +35,7 @@ import { loadPrincipal } from "@/lib/identity/principal";
 import { provisionPrivilegedUser } from "@/lib/identity/provision";
 import { createSession, readSession } from "@/lib/identity/sessions";
 import { TEST_APPOINTMENT_DURATION_MINUTES } from "@/lib/appointments/fixtures";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 function ist(day: number, hour: number, minute = 0, month = 8, year = 2026) {
   return zonedCivilToUtc({ year, month, day, hour, minute, second: 0 });
@@ -119,7 +120,7 @@ describe("phase 2E patient appointment portal", () => {
       const staff = await provisionPrivilegedUser(w.ctx, {
         role: "STAFF",
         email: "portal-staff@example.test",
-        password: "correct-horse-battery",
+        password: generateTestPassword("patient-portal"),
         displayName: "Staff",
       });
       assert.equal(staff.ok, true);
@@ -142,7 +143,7 @@ describe("phase 2E patient appointment portal", () => {
       const admin = await provisionPrivilegedUser(w.ctx, {
         role: "SUPER_ADMIN",
         email: "portal-admin@example.test",
-        password: "correct-horse-battery",
+        password: generateTestPassword("patient-portal"),
         displayName: "Admin",
       });
       assert.equal(admin.ok, true);

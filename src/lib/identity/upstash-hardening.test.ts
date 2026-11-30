@@ -21,6 +21,7 @@ import {
   setIdentityRedisForTests,
   type UpstashLimitResult,
 } from "@/lib/rate-limit/upstash-store";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 const SECRET = "rate-limit-test-secret-0123456789abcdef";
 const SAFE_KEY = /^[a-z0-9-]+:[0-9a-f]{32}$/;
@@ -186,7 +187,7 @@ describe("identity flows send only privacy-safe keys to the store", () => {
     const provisioned = await provisionPrivilegedUser(w.ctx, {
       role: "PSYCHOLOGIST",
       email: "privacy-psy@example.invalid",
-      password: "correct-horse-battery",
+      password: generateTestPassword("upstash-hardening"),
       displayName: "Synthetic Psychologist",
     });
     assert.equal(provisioned.ok, true);

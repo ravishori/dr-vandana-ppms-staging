@@ -30,8 +30,9 @@ import { registerPatient } from "@/lib/identity/registration";
 import { verifyEmailToken } from "@/lib/identity/verification";
 import { extractTokenFromLastEmail } from "@/lib/identity/test-harness";
 import { users } from "@/lib/identity/schema";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
-const STRONG_PASSWORD = "correct-horse-battery";
+const STRONG_PASSWORD = generateTestPassword("otp-providers");
 
 async function activatePendingUser(
   world: Awaited<ReturnType<typeof createIdentityTestWorld>>,

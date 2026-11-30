@@ -1,3 +1,4 @@
+import { generateTestPassword } from "@/lib/testing/credentials";
 import { eq } from "drizzle-orm";
 
 import type { AppointmentStatus, AvailabilityExceptionKind } from "@/lib/appointments/constants";
@@ -28,7 +29,10 @@ import {
   verifyPhoneOtpAndActivate,
 } from "@/lib/identity/verification";
 
-const STRONG_PASSWORD = "correct-horse-battery";
+/** Generated per run (QA-Foundation Q2): no password literal is committed. Same account label gives the same value within a run. */
+function accountPassword(email: string): string {
+  return generateTestPassword(`account:${email.toLowerCase()}`);
+}
 
 export type AvailabilityTestWorld = IdentityTestWorld & {
   psychologistUserId: string;
@@ -42,7 +46,7 @@ export async function createAvailabilityTestWorld(): Promise<AvailabilityTestWor
   const psychologist = await provisionPrivilegedUser(world.ctx, {
     role: "PSYCHOLOGIST",
     email: "vandana@example.test",
-    password: STRONG_PASSWORD,
+    password: accountPassword("vandana@example.test"),
     displayName: "Dr. Vandana Rajiv Chaudhary",
   });
   if (!psychologist.ok) {
@@ -173,6 +177,8 @@ export type TestPatientActor = {
   userId: string;
   principal: AuthorizationPrincipal;
   email: string;
+  /** The credential this test account was registered with (in memory only; generated per run). */
+  password: string;
 };
 
 export type BookingTestWorld = IdentityTestWorld & {
@@ -184,7 +190,7 @@ export type BookingTestWorld = IdentityTestWorld & {
   patientB: TestPatientActor;
 };
 
-async function sessionPrincipal(
+export async function sessionPrincipal(
   ctx: IdentityContext,
   userId: string,
   roles: AuthorizationPrincipal["roles"],
@@ -202,19 +208,23 @@ async function sessionPrincipal(
   return loadPrincipal(ctx, session);
 }
 
+export type TestPatientOptions = { password?: string; displayName?: string; ip?: string };
+
 export async function registerUnverifiedPatient(
   world: IdentityTestWorld,
   email: string,
   mobile: string,
+  options: TestPatientOptions = {},
 ): Promise<TestPatientActor> {
+  const password = options.password ?? accountPassword(email);
   const registered = await registerPatient(world.ctx, {
-    displayName: email.split("@")[0] ?? "Patient",
+    displayName: options.displayName ?? email.split("@")[0] ?? "Patient",
     email,
     mobile,
-    password: STRONG_PASSWORD,
-    passwordConfirm: STRONG_PASSWORD,
+    password,
+    passwordConfirm: password,
     acceptedTerms: true,
-    ip: "203.0.113.10",
+    ip: options.ip ?? "203.0.113.10",
   });
   if (!registered.ok) {
     throw new Error("test_register_failed");
@@ -228,15 +238,16 @@ export async function registerUnverifiedPatient(
     throw new Error("test_user_missing");
   }
   const principal = await sessionPrincipal(world.ctx, user.id, ["PATIENT"]);
-  return { userId: user.id, principal, email };
+  return { userId: user.id, principal, email, password };
 }
 
 export async function activateTestPatient(
   world: IdentityTestWorld,
   email: string,
   mobile: string,
+  options: TestPatientOptions = {},
 ): Promise<TestPatientActor> {
-  const pending = await registerUnverifiedPatient(world, email, mobile);
+  const pending = await registerUnverifiedPatient(world, email, mobile, options);
   const token = extractTokenFromLastEmail(world.email, "verify");
   if (!token) {
     throw new Error("test_verify_token_missing");
@@ -247,7 +258,7 @@ export async function activateTestPatient(
   }
   const sent = await requestPhoneOtpForPendingUser(world.ctx, {
     email,
-    ip: "203.0.113.10",
+    ip: options.ip ?? "203.0.113.10",
   });
   if (!sent.ok) {
     throw new Error("test_otp_send_failed");
@@ -260,7 +271,7 @@ export async function activateTestPatient(
   const activated = await verifyPhoneOtpAndActivate(world.ctx, {
     email,
     code: otp,
-    ip: "203.0.113.10",
+    ip: options.ip ?? "203.0.113.10",
   });
   if (!activated.ok) {
     throw new Error("test_phone_verify_failed");
@@ -274,7 +285,7 @@ export async function createBookingTestWorld(): Promise<BookingTestWorld> {
   const psychologist = await provisionPrivilegedUser(world.ctx, {
     role: "PSYCHOLOGIST",
     email: "vandana@example.test",
-    password: STRONG_PASSWORD,
+    password: accountPassword("vandana@example.test"),
     displayName: "Dr. Vandana Rajiv Chaudhary",
   });
   if (!psychologist.ok) {

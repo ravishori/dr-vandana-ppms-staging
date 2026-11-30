@@ -21,8 +21,9 @@ import {
   createIdentityTestWorld,
   type IdentityTestWorld,
 } from "@/lib/identity/test-harness";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
-const STRONG_PASSWORD = "correct-horse-battery";
+const STRONG_PASSWORD = generateTestPassword("password-reset-mobile");
 const NEW_PASSWORD = "another-strong-pass";
 const TEMP_PASSWORD = "12345";
 

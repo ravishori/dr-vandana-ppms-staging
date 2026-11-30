@@ -18,7 +18,6 @@ import {
   getPracticeAppointmentDetail,
   listPracticeAppointments,
 } from "@/lib/appointments/queries";
-import { seedTestPracticeConfiguration } from "@/lib/appointments/seed";
 import {
   appointmentHistory,
   appointmentNotificationOutbox,
@@ -36,6 +35,8 @@ import { loadPrincipal } from "@/lib/identity/principal";
 import { provisionPrivilegedUser } from "@/lib/identity/provision";
 import { auditLogs } from "@/lib/identity/schema";
 import { createSession, readSession } from "@/lib/identity/sessions";
+import { createPsychologistPersona } from "@/lib/testing/factories";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 function ist(day: number, hour: number, minute = 0, month = 8, year = 2026) {
   return zonedCivilToUtc({ year, month, day, hour, minute, second: 0 });
@@ -83,26 +84,7 @@ describe("phase 2D appointment lifecycle", () => {
   }
 
   async function otherPsychologist(w: BookingTestWorld) {
-    const created = await provisionPrivilegedUser(w.ctx, {
-      role: "PSYCHOLOGIST",
-      email: "other-psy@example.test",
-      password: "correct-horse-battery",
-      displayName: "Other Psychologist",
-    });
-    assert.equal(created.ok, true);
-    if (!created.ok) {
-      throw new Error("other_psychologist_failed");
-    }
-    await seedTestPracticeConfiguration(w.ctx.db, created.userId, w.ctx.now());
-    const session = await createSession(w.ctx, {
-      userId: created.userId,
-      roles: ["PSYCHOLOGIST"],
-      ip: "203.0.113.10",
-      mfaCompleted: true,
-    });
-    const loaded = await readSession(w.ctx, session.token);
-    assert.ok(loaded);
-    return loadPrincipal(w.ctx, loaded);
+    return (await createPsychologistPersona(w)).principal;
   }
 
   describe("confirmation", () => {
@@ -472,7 +454,7 @@ describe("phase 2D appointment lifecycle", () => {
       const admin = await provisionPrivilegedUser(w.ctx, {
         role: "SUPER_ADMIN",
         email: "admin@example.test",
-        password: "correct-horse-battery",
+        password: generateTestPassword("lifecycle"),
         displayName: "Admin",
       });
       assert.equal(admin.ok, true);
@@ -506,7 +488,7 @@ describe("phase 2D appointment lifecycle", () => {
       const staff = await provisionPrivilegedUser(w.ctx, {
         role: "STAFF",
         email: "staff@example.test",
-        password: "correct-horse-battery",
+        password: generateTestPassword("lifecycle"),
         displayName: "Staff",
       });
       assert.equal(staff.ok, true);

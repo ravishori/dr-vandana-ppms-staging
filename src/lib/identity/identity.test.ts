@@ -42,8 +42,9 @@ import {
   verifyPhoneOtpAndActivate,
 } from "@/lib/identity/verification";
 import { IDENTITY_RATE_LIMITS } from "@/lib/identity/rate-limit";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
-const STRONG_PASSWORD = "correct-horse-battery";
+const STRONG_PASSWORD = generateTestPassword("identity");
 
 function patientInput(overrides: Record<string, unknown> = {}) {
   return {

@@ -44,3 +44,6 @@ next-env.d.ts
 .vercel
 .env*
 !.env.example
+
+# local QA credentials (generated, never committed)
+.qa-credentials.local.json

@@ -27,8 +27,9 @@ import {
   verifyEmailToken,
   verifyPhoneOtpAndActivate,
 } from "@/lib/identity/verification";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
-const PASSWORD = "correct-horse-battery";
+const PASSWORD = generateTestPassword("mfa-policy-transition");
 const PSY = "transition-psy@example.test";
 const PATIENT = "transition-patient@example.invalid";
 const MIN = 60 * 1000;

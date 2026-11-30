@@ -19,15 +19,12 @@ import {
 import { requestAppointment } from "@/lib/appointments/booking";
 import { confirmAppointment, requestRescheduleAppointment } from "@/lib/appointments/lifecycle";
 import { appointments, appointmentHistory } from "@/lib/appointments/schema";
-import { seedTestPracticeConfiguration } from "@/lib/appointments/seed";
 import { createBookingTestWorld, type BookingTestWorld } from "@/lib/appointments/test-support";
 import { zonedCivilToUtc } from "@/lib/appointments/timezone";
 import type { AuthorizationPrincipal } from "@/lib/identity/authorization";
 import { generateUuid } from "@/lib/identity/crypto";
-import { loadPrincipal } from "@/lib/identity/principal";
-import { provisionPrivilegedUser } from "@/lib/identity/provision";
 import { auditLogs } from "@/lib/identity/schema";
-import { createSession, readSession } from "@/lib/identity/sessions";
+import { createPsychologistPersona } from "@/lib/testing/factories";
 
 const at = (day: number, hour: number) => zonedCivilToUtc({ year: 2026, month: 8, day, hour, minute: 0, second: 0 });
 const fd = (values: Record<string, string>) => {
@@ -153,14 +150,7 @@ describe("M14 S3 form layer and Server Action core", () => {
 
     it("a client-supplied psychologist id has no effect: the session principal is always the actor", async () => {
       const w = await setup();
-      const created = await provisionPrivilegedUser(w.ctx, { role: "PSYCHOLOGIST", email: "second-psy@example.test", password: "correct-horse-battery", displayName: "Second" });
-      assert.equal(created.ok, true);
-      if (!created.ok) return;
-      const seeded = await seedTestPracticeConfiguration(w.ctx.db, created.userId, w.ctx.now());
-      const session = await createSession(w.ctx, { userId: created.userId, roles: ["PSYCHOLOGIST"], ip: "203.0.113.10", mfaCompleted: true });
-      const loaded = await readSession(w.ctx, session.token);
-      assert.ok(loaded);
-      const p2 = await loadPrincipal(w.ctx, loaded);
+      const p2 = (await createPsychologistPersona(w)).principal;
 
       const mine = await config(w);
       const before = JSON.stringify(mine);
@@ -172,7 +162,6 @@ describe("M14 S3 form layer and Server Action core", () => {
       assert.equal(own.status, "ok");
       assert.equal((await config(w)).exceptions.length, 0, "P1 gained nothing");
       assert.equal((await config(w, p2)).exceptions.length, 1);
-      assert.ok(seeded.appointmentTypePublicId);
     });
   });
 

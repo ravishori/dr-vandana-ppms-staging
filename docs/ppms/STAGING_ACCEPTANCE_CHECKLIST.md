@@ -40,7 +40,7 @@ Startup checks to confirm:
 - [ ] `npm run db:migrate` against the **direct** `ppms_staging` URL only (explicit approval; the guard must accept it).
 - [ ] `npm run identity:gates` and `npm run production:gates` report no blocking issue.
 - [ ] Provision one synthetic psychologist (`npm run db:provision`) with a deliverable staging mailbox.
-- [ ] Provision one synthetic patient with `scripts/provision-synthetic-patient.ts` (`patient001@example.invalid`).
+- [ ] Provision synthetic patients locally with `npm run qa:seed` (local disposable database only; creates `patient001@example.invalid`).
       Because `.invalid` cannot receive the recovery OTP, run the patient recovery test (§4.4) with a second
       synthetic patient whose email is a deliverable staging mailbox.
 - [ ] Do **not** run `*.pg.test.ts` against this database (they drop the public schema). Use a throwaway database

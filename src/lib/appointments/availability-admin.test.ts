@@ -20,15 +20,12 @@ import {
 } from "@/lib/appointments/availability-admin";
 import { requestAppointment } from "@/lib/appointments/booking";
 import { confirmAppointment } from "@/lib/appointments/lifecycle";
-import { seedTestPracticeConfiguration } from "@/lib/appointments/seed";
 import { appointmentHistory, appointments, availabilityExceptions } from "@/lib/appointments/schema";
 import { createBookingTestWorld, type BookingTestWorld } from "@/lib/appointments/test-support";
 import { zonedCivilToUtc } from "@/lib/appointments/timezone";
 import { generateUuid } from "@/lib/identity/crypto";
-import { loadPrincipal } from "@/lib/identity/principal";
-import { provisionPrivilegedUser } from "@/lib/identity/provision";
 import { auditLogs } from "@/lib/identity/schema";
-import { createSession, readSession } from "@/lib/identity/sessions";
+import { createPsychologistPersona } from "@/lib/testing/factories";
 
 const MON = "2026-08-17"; // seeded practice hours: Monday-Friday 10:00-18:00, break 13:00-14:00; world clock 2026-08-14 09:00Z
 const TUE = "2026-08-18";
@@ -72,19 +69,8 @@ describe("M14 S2 availability-admin service", () => {
   }
 
   async function otherPsychologist(w: BookingTestWorld) {
-    const created = await provisionPrivilegedUser(w.ctx, {
-      role: "PSYCHOLOGIST",
-      email: "other-psy@example.test",
-      password: "correct-horse-battery",
-      displayName: "Other Psychologist",
-    });
-    assert.equal(created.ok, true);
-    if (!created.ok) throw new Error("other_failed");
-    const seeded = await seedTestPracticeConfiguration(w.ctx.db, created.userId, w.ctx.now());
-    const session = await createSession(w.ctx, { userId: created.userId, roles: ["PSYCHOLOGIST"], ip: "203.0.113.10", mfaCompleted: true });
-    const loaded = await readSession(w.ctx, session.token);
-    assert.ok(loaded);
-    return { principal: await loadPrincipal(w.ctx, loaded), userId: created.userId, typePublicId: seeded.appointmentTypePublicId };
+    const other = await createPsychologistPersona(w);
+    return { principal: other.principal, userId: other.userId, typePublicId: other.appointmentTypePublicId as string };
   }
 
   const client = (w: BookingTestWorld) => (w.ctx.db as unknown as { $client: { exec: (s: string) => Promise<unknown> } }).$client;

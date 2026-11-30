@@ -20,6 +20,7 @@ import {
 } from "@/lib/identity/fresh-password";
 import { provisionPrivilegedUser } from "@/lib/identity/provision";
 import { createIdentityTestWorld, type IdentityTestWorld } from "@/lib/identity/test-harness";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -29,7 +30,7 @@ const walk = (d: string): string[] =>
     return statSync(p).isDirectory() ? walk(p) : [p];
   });
 
-const PASSWORD = "correct-horse-battery";
+const PASSWORD = generateTestPassword("staging-acceptance");
 const prod = (extra: Record<string, string> = {}) => ({ NODE_ENV: "production", ...extra });
 const codes = (env: Record<string, string>) => runtimeEnvironmentProblems(env).map((p) => p.code);
 

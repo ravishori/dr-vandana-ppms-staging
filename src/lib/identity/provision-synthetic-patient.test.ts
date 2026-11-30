@@ -10,10 +10,11 @@ import {
 } from "@/lib/identity/provision-synthetic-patient";
 import { roles, userRoles, users, patientProfiles } from "@/lib/identity/schema";
 import { createIdentityTestWorld } from "@/lib/identity/test-harness";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 const FAKE_USER = "USER";
 const FAKE_PASSWORD = "PASSWORD";
-const STRONG_PASSWORD = "correct-horse-battery-staging";
+const STRONG_PASSWORD = generateTestPassword("provision-synthetic-patient");
 
 function stagingUrl(): string {
   return `postgresql://${FAKE_USER}:${FAKE_PASSWORD}@ep-synthetic-staging-123456.ap-southeast-1.aws.neon.tech:5432/ppms_staging`;

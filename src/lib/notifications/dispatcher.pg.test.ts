@@ -37,6 +37,7 @@ import { createRecordingEmailSender } from "@/lib/notifications/email-adapter";
 import { createTestWhatsAppService } from "@/lib/notifications/whatsapp";
 import { processNotificationBatch } from "@/lib/notifications/dispatcher";
 import { assertDestructiveTestTarget, resolveDestructiveTestTarget } from "@/lib/identity/destructive-test-guard";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 // Destructive tests run only against a validated disposable database (throws otherwise).
 const { url, enabled } = resolveDestructiveTestTarget();
@@ -99,7 +100,7 @@ describe("phase 2F postgres notification claim concurrency", { skip: !enabled },
     const psychologist = await provisionPrivilegedUser(seedCtx, {
       role: "PSYCHOLOGIST",
       email: "vandana@example.test",
-      password: "correct-horse-battery",
+      password: generateTestPassword("dispatcher-pg"),
       displayName: "Dr. Vandana Rajiv Chaudhary",
     });
     if (!psychologist.ok) {

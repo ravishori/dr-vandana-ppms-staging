@@ -6,6 +6,7 @@ import {
   evaluateProvisionalPasswordPolicy,
   PASSWORD_MIN_LENGTH,
 } from "@/lib/identity/password-policy";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 describe("password policy", () => {
   it("rejects short lasting passwords and accepts provisional short passwords", () => {
@@ -15,7 +16,7 @@ describe("password policy", () => {
       false,
     );
     assert.equal(
-      evaluatePasswordPolicy("correct-horse-battery").ok,
+      evaluatePasswordPolicy(generateTestPassword("password-policy")).ok,
       true,
     );
     assert.equal(evaluateProvisionalPasswordPolicy("12345").ok, true);

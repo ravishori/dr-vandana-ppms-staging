@@ -32,6 +32,7 @@ import {
   type TestPatientActor,
 } from "@/lib/appointments/test-support";
 import { assertDestructiveTestTarget, resolveDestructiveTestTarget } from "@/lib/identity/destructive-test-guard";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 // Destructive tests run only against a validated disposable database (throws otherwise).
 const { url, enabled } = resolveDestructiveTestTarget();
@@ -106,7 +107,7 @@ describe("phase 2C postgres exclusion concurrency", { skip: !enabled }, () => {
     const psychologist = await provisionPrivilegedUser(seedCtx, {
       role: "PSYCHOLOGIST",
       email: "vandana@example.test",
-      password: "correct-horse-battery",
+      password: generateTestPassword("booking-pg"),
       displayName: "Dr. Vandana Rajiv Chaudhary",
     });
     if (!psychologist.ok) {

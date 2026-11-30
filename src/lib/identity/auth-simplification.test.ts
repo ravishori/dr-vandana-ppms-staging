@@ -43,8 +43,9 @@ import {
   verifyEmailToken,
   verifyPhoneOtpAndActivate,
 } from "@/lib/identity/verification";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
-const PASSWORD = "correct-horse-battery";
+const PASSWORD = generateTestPassword("auth-simplification");
 const NEW_PASSWORD = "another-strong-pass-9";
 const PSY_EMAIL = "psy-auth@example.test";
 const PATIENT_EMAIL = "patient-auth@example.invalid";

@@ -43,8 +43,9 @@ import {
   TEST_MFA_KEY,
   TEST_SESSION_SECRET,
 } from "@/lib/identity/test-harness";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
-const STRONG_PASSWORD = "correct-horse-battery";
+const STRONG_PASSWORD = generateTestPassword("production-gates");
 
 describe("phase 1c production gates", () => {
   it("keeps patient registration disabled by default and when the flag is false", async () => {
@@ -259,8 +260,8 @@ describe("phase 1c production gates", () => {
       token: "opaque-reset-token",
     });
     for (const message of [verify, reset]) {
-      assert.doesNotMatch(message.text, /correct-horse-battery/);
-      assert.doesNotMatch(message.html, /correct-horse-battery/);
+      assert.ok(!message.text.includes(STRONG_PASSWORD));
+      assert.ok(!message.html.includes(STRONG_PASSWORD));
       assert.doesNotMatch(message.text, /\botp\b/i);
       assert.doesNotMatch(message.html, /\botp\b/i);
       assert.doesNotMatch(message.text, /diagnos|therapy note|clinical record/i);

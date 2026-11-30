@@ -41,6 +41,7 @@ import {
 } from "@/lib/identity/test-harness";
 import type { AuthorizationPrincipal } from "@/lib/identity/authorization";
 import { assertDestructiveTestTarget, resolveDestructiveTestTarget } from "@/lib/identity/destructive-test-guard";
+import { generateTestPassword } from "@/lib/testing/credentials";
 
 // Destructive tests run only against a validated disposable database (throws otherwise).
 const { url, enabled } = resolveDestructiveTestTarget();
@@ -116,7 +117,7 @@ describe("phase 2D postgres lifecycle concurrency", { skip: !enabled }, () => {
     const psychologist = await provisionPrivilegedUser(seedCtx, {
       role: "PSYCHOLOGIST",
       email: "vandana-lifecycle@example.test",
-      password: "correct-horse-battery",
+      password: generateTestPassword("lifecycle-pg"),
       displayName: "Dr. Vandana Rajiv Chaudhary",
     });
     if (!psychologist.ok) {
