@@ -73,8 +73,8 @@ Psychologist: full access to own configuration. Patient, anonymous, other roles:
 | S2 | `availability-admin.ts`, validation, audit actions, impact preview - **DONE at `6f70b2d`** | 17 tests incl. authorization matrix, isolation, boundaries, staleness, audit rollback, type integrity |
 | S3 | Psychologist UI and Server Actions, nav link - **DONE at `aae6d8f`** | 15 form-layer tests, 14 browser checks, screenshots in `evidence/m14-s3/` |
 | S4 | Patient UX additions - **DONE: code `0cfc0de`** (feature commit `dfd7818`, follow-up fix `0cfc0de`) | 17 view tests, 14 browser/keyboard/accessibility checks, screenshots in `evidence/m14-s4/` |
-| S5 | Real-PostgreSQL concurrency tests on a disposable cluster | recorded results |
-| S6 | Full quality gates (tests, tsc, eslint, build, docs audit/validate/report), register/status/changelog/security updates, final commit | gate results with exact SHA |
+| S5 | Real-PostgreSQL concurrency tests on a disposable cluster - **DONE at `4e33ab0`** | 7 tests on two real connections, 3 consecutive passes, 4 mutation checks (`TESTING_QA_STATUS.md`) |
+| S6 | Full quality gates - **DONE** (results recorded at `568d8c5` and `50b77c1`) | gate results with exact SHA in `TESTING_QA_STATUS.md` |
 
 ### 4.1 S2 deviations and deferrals (recorded honestly)
 - The two-tab edit token based on `updated_at` (section 3.2) is deferred to S3, where the form that carries it exists.

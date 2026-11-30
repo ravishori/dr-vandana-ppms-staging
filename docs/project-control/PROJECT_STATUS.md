@@ -43,7 +43,7 @@ The "Production ready+" column of the report also counts the three already-live 
 - Deployment: local stack only; hosted staging blocked by the zero-cost decision (`DEPLOYMENT_STATUS.md`).
 
 ## Current milestone
-M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 (`6f70b2d`) S3 (`aae6d8f`) and S4 (`dfd7818`/`0cfc0de`: patient booking experience) complete; QA-Foundation Q1-Q6 is next (owner approved), then S5 and S6**. M13 (documentation system) and the authentication milestone are complete for local development.
+M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 (`6f70b2d`), S3 (`aae6d8f`), S4 (`dfd7818`/`0cfc0de`), S5 (`4e33ab0`) and S6 (gates recorded) complete; QA-Foundation Q1, Q2 and Q3 complete; Q4-Q6 remain**. Enquiry Modules A and B are design-only and not authorized to start. M13 (documentation system) and the authentication milestone are complete for local development.
 
 ## Critical blockers
 1. No approved, commercially suitable hosting (Vercel Hobby is non-commercial; no paid plan approved – DEC-003).
@@ -53,7 +53,7 @@ M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 
 
 ## Immediate next actions
 1. Push the sprint commits to the private mirror (`staging` remote only).
-2. Owner review of the S4 result, then QA-Foundation Q1 (shared personas and factories).
+2. Owner review of the prerequisites gate report (`PREREQUISITES_COMPLETION_2026-11-30.md`); Modules A and B start only on explicit approval.
 3. Owner review of `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md` (design only; implementation not authorized; planned features ENQ-001..007 are `NOT_STARTED`).
 3. Decide hosting before any hosted verification.
 

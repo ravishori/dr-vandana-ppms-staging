@@ -40,6 +40,18 @@ Reports exist only as console output or temporary logs unless a path is shown; t
 | 2026-11-30 | `ddb912b` | local PostgreSQL 18.6, disposable `ppms_local_m14s1`; run on the working tree that was committed unchanged as `ddb912b` immediately afterwards | M14 S1 on real PostgreSQL: `migrate-local` (SCHEMA PASS); verification probe fails closed for 4 injected defects (dropped index, non-unique/non-partial index, dropped constraint, NOT VALID constraint) and passes when restored; down/up/up with data preserved; destructive `schema.pg.test.ts` | 9 | 0 | 0 | console output (not saved) |
 | 2026-11-29 | `62169a2` | local: PostgreSQL 18.6 (disposable `ppms_local_final`), `next dev`, built-in browser, local mail sink | manual live checks (not automated) | 12 | 0 | 2 | console/browser output (not saved); steps in section below |
 
+| 2026-11-30 | `4e33ab0` | local Windows, Node 24.15, disposable PostgreSQL 18.6 (port 18919) | M14 S5 `availability-admin.pg.test.ts` (7 tests on two real connections), 3 consecutive runs | 7 | 0 | 0 | console output (not saved); all five `*.pg.test.ts` files together: 13 passed |
+| 2026-11-30 | `568d8c5` | local Windows, Node, PGlite | S6 gates: `npm test` default run 1 failed (751/752, one worker out-of-memory crash); default runs 2 and 3: 782/782 each; `TEST_CONCURRENCY=4 npm test` twice: 782/782 each | 782 | 0 | 0 | `/tmp` logs (temporary) |
+| 2026-11-30 | `50b77c1` | local Windows, Node, PGlite | final gates, default `npm test` (run 1): **failed**, 5 files lost to V8 out-of-memory crashes (752 passed, 5 failed of 757) | 752 | 5 | 0 | scratchpad logs (temporary). Known flake (technical debt), not a code defect |
+| 2026-11-30 | `50b77c1` | local Windows, Node, PGlite | final gates, `TEST_CONCURRENCY=4 npm test`, two runs | 791 | 0 | 0 | scratchpad logs (temporary); both exit 0 |
+| 2026-11-30 | `50b77c1` | local Windows, disposable PostgreSQL 18.6 | all five `*.pg.test.ts` files, serial (`--test-concurrency=1`) | 13 | 0 | 0 | scratchpad log (temporary). Running them inside the full parallel suite against one shared database failed (6 failures from cross-file interference and OOM), so they must be run serially |
+
+## M14 S5 mutation checks (manual, on a temporary copy of the source, restored byte-identical afterwards)
+Lock removed from the configuration write: caught (4 failing tests). Stale-revision check removed: caught (1). Audit call removed: caught (1). Both duplicate-closure checks removed: caught (1, via the unique index path). Two mutants survived and are equivalent: swallowing an audit error (PostgreSQL aborts the transaction after any failed statement, so the change still rolls back) and removing only the second of two overlapping duplicate checks.
+
+## PostgreSQL test prerequisites
+See `docs/qa/README.md`. `*.pg.test.ts` files need `APPOINTMENT_PG_URL` pointing at a disposable `ppms_local_*` database on a non-5432 loopback port (or the exact CI service container) and must run serially. Without the variable they report zero tests, which is not a pass.
+
 ## M14 S4 manual browser, keyboard and accessibility checks, 2026-11-30 (synthetic data; evidence in `docs/project-control/evidence/m14-s4/`)
 Passed (14): (1) anonymous request for the booking page redirects to login; (2) the page shows the IST notice, the type with its length, next-available days and the date range; (3) keyboard Tab order is type, five day buttons, then the date control; (4) Enter on a day button loads its times, arrow keys move the radio selection, a visible focus ring shows and the summary names type, date, time and IST; (5) a time taken in another tab is refused with a helpful message, the list refreshes (26 to 21 times) and the selection clears; (6) choosing another time then succeeds because the form uses a fresh idempotency key; (7) three rapid clicks on submit created exactly one appointment; (8) a Saturday gives "No appointments are offered on that date"; (9) a date beyond the window and a past date give clear range messages; (10) notice 3 days and window 7 days change the picker and the day buttons; (11) no active hours gives "Online booking is not open yet" with links to the enquiry form; (12) 375 px: no horizontal overflow, all time buttons and the submit button 44 px tall; (13) 1280 px layout; (14) programmatic audit: 28 controls labelled, one radio group with a legend, no empty buttons, no buttons under 40 px, no duplicate ids, 3 live regions.
 Defects found by these checks and fixed: browsing times shared the booking-mutation rate limit (20 per 15 minutes) and the new next-days lookup could lock a patient out (now its own 45 per 15 minutes limit); the date helper text was not linked to its input (now `aria-describedby`). Also found while writing the tests: a refused request keeps its idempotency key bound to that time, so the old single-key page would have shown "This request does not match the original appointment request" after any taken time (now a new key after every refusal).
@@ -74,8 +86,9 @@ Not covered: browser end-to-end automation, HTTP-level API tests, cross-origin C
 ## Gates last observed
 | Check | Last observed result | Commit |
 |---|---|---|
-| TypeScript | clean | `f33a044` |
-| Lint | 0 errors, 2 warnings (project-wide) | `f33a044` |
-| Production build | succeeded; PPMS routes present | `f33a044` |
-| `npm run docs:validate` | OK (consistency only) | `f33a044` |
-| `npm run test:network` | 11/11 sources resolved | `f33a044` |
+| TypeScript | clean | `50b77c1` |
+| Lint | 0 errors, 2 warnings (project-wide, pre-existing) | `50b77c1` |
+| Production build | succeeded; PPMS routes present | `50b77c1` |
+| `npm run docs:validate` | OK (consistency only) | `50b77c1` |
+| `npm run qa:validate` | OK: 50 cases (7 executed, 43 planned) | `50b77c1` |
+| `npm run test:network` | exit 0 (live internet) | `50b77c1` |
