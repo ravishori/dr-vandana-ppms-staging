@@ -71,6 +71,8 @@ Reports exist only as console output or temporary logs unless a path is shown; t
 | 2026-11-30 | `2d334e3` | GitHub Actions, Node 22, PostgreSQL 16.16 service | CI run 46385256664: unit tests 918/918, lint, typecheck, docs:validate, qa:validate, build, test:network, `test:pg` 34/34: success | 918 | 0 | 0 | https://github.com/ravishori/dr-vandana-ppms-staging/actions/runs/46385256664 |
 | 2026-11-30 | `65f5685` | GitHub Actions | CI run 46384351469: failed (a new test file placed a destructive statement before its guard call; the repository safeguard test caught it); fixed in `2d334e3` | 917 | 1 | 0 | https://github.com/ravishori/dr-vandana-ppms-staging/actions/runs/46384351469 |
 
+| 2026-11-30 | `150615f` | local Windows, Node 24.15, PGlite; disposable PostgreSQL 18.6 | S2-A targeted hardening: default `npm test` 932/932 (an earlier run failed one manifest-count assertion, fixed in the same commit); `npm run test:pg` 7 files 37 tests 0 skipped; typecheck, lint (2 pre-existing warnings), docs:validate, build, qa:validate pass | 932 | 0 | 0 | scratchpad logs (temporary) |
+
 ## M14 S5 mutation checks (manual, on a temporary copy of the source, restored byte-identical afterwards)
 Lock removed from the configuration write: caught (4 failing tests). Stale-revision check removed: caught (1). Audit call removed: caught (1). Both duplicate-closure checks removed: caught (1, via the unique index path). Two mutants survived and are equivalent: swallowing an audit error (PostgreSQL aborts the transaction after any failed statement, so the change still rolls back) and removing only the second of two overlapping duplicate checks.
 
