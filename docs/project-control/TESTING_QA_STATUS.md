@@ -55,6 +55,12 @@ Reports exist only as console output or temporary logs unless a path is shown; t
 | 2026-11-30 | `315fbce` | local Windows, Node 24.15, PGlite; about 11 GB free memory | stage 1 gates, `TEST_CONCURRENCY=4 npm test` twice (after memory was freed): both exit 0 | 844 | 0 | 0 | scratchpad logs (temporary); the earlier failing runs above happened with about 2.5-3.5 GB free |
 | 2026-11-30 | `315fbce` | same | stage 1 gates, default parallel `npm test` (reported separately, not part of the gate): **failed**, 827 passed and 8 failed of 835, two files lost to V8 out-of-memory crashes | 827 | 8 | 0 | scratchpad log (temporary); known flake, technical debt |
 
+| 2026-11-30 | `bc23ad9` | local Windows, Node 24.15, PGlite; about 11 GB free memory | remediation gates, `TEST_CONCURRENCY=4 npm test` twice: both exit 0 | 881 | 0 | 0 | scratchpad logs (temporary) |
+| 2026-11-30 | `bc23ad9` | same | remediation gates, `TEST_CONCURRENCY=1 npm test` (serial): exit 0 | 881 | 0 | 0 | scratchpad log (temporary) |
+| 2026-11-30 | `bc23ad9` | same | remediation gates, default parallel `npm test` (reported separately, not part of the gate): **failed**, 652 passed and 27 failed of 679, 36 out-of-memory messages | 652 | 27 | 0 | scratchpad log (temporary); known flake, not fixed |
+| 2026-11-30 | `bc23ad9` | local Windows, disposable PostgreSQL 18.6 (`ppms_local_remediation`, dropped afterwards) | `npm run test:pg`: all six `*.pg.test.ts` files discovered and run serially, including the enquiry guard, privilege, rollback and runner-scope tests | 23 | 0 | 0 | scratchpad log (temporary) |
+| 2026-11-30 | `44aae8d` | same | first remediation run: `TEST_CONCURRENCY=4 npm test` ×2 failed one existing safeguard test (the new runner script read the destructive-test variable directly); fixed in `bc23ad9` and the whole matrix re-run | 880 | 1 | 0 | scratchpad logs (temporary) |
+
 ## M14 S5 mutation checks (manual, on a temporary copy of the source, restored byte-identical afterwards)
 Lock removed from the configuration write: caught (4 failing tests). Stale-revision check removed: caught (1). Audit call removed: caught (1). Both duplicate-closure checks removed: caught (1, via the unique index path). Two mutants survived and are equivalent: swallowing an audit error (PostgreSQL aborts the transaction after any failed statement, so the change still rolls back) and removing only the second of two overlapping duplicate checks.
 
