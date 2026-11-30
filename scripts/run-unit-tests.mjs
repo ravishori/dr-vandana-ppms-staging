@@ -29,9 +29,18 @@ if (files.length === 0) {
   process.exit(1);
 }
 
+// Optional cap on parallel test files (TEST_CONCURRENCY=4). Default is unchanged (Node's own default). A cap avoids the
+// occasional out-of-memory loss of a PGlite worker when the whole suite runs in parallel on a small machine.
+const cap = process.env.TEST_CONCURRENCY;
+if (cap !== undefined && !/^[1-9][0-9]?$/.test(cap)) {
+  console.error("TEST_CONCURRENCY must be a whole number from 1 to 99.");
+  process.exit(1);
+}
+const concurrencyArgs = cap ? [`--test-concurrency=${cap}`] : [];
+
 const result = spawnSync(
   process.execPath,
-  ["--import", "tsx", "--test", ...files],
+  ["--import", "tsx", "--test", ...concurrencyArgs, ...files],
   {
     stdio: "inherit",
     env: process.env,
