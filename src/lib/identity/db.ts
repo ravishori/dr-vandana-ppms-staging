@@ -51,20 +51,60 @@ export function resetIdentityDbForTests(): void {
   globalForIdentity.drvIdentityDb = undefined;
 }
 
-export function readIdentityMigrationFiles(): string[] {
+/**
+ * Migration ownership. Every numbered, non-down file in drizzle/ must appear here exactly once, in order
+ * (a test enforces it). The owner decides which runners apply it:
+ *  - identity and appointments: applied by every runner (the historical scope);
+ *  - enquiry: applied only when a runner is explicitly asked to include it (MIGRATE_ENQUIRY=true), so a normal
+ *    staging or local migration never creates enquiry tables by accident. Test worlds apply everything.
+ */
+export type MigrationOwner = "identity" | "appointments" | "enquiry";
+
+export const MIGRATION_MANIFEST: readonly { file: string; owner: MigrationOwner }[] = [
+  { file: "0001_identity_foundation.sql", owner: "identity" },
+  { file: "0002_mfa_replay_guard.sql", owner: "identity" },
+  { file: "0003_appointment_engine.sql", owner: "appointments" },
+  { file: "0004_booking_idempotency.sql", owner: "appointments" },
+  { file: "0005_notification_dispatch.sql", owner: "appointments" },
+  { file: "0006_otp_delivery_metadata.sql", owner: "identity" },
+  { file: "0007_must_change_password.sql", owner: "identity" },
+  { file: "0008_availability_constraints.sql", owner: "appointments" },
+  { file: "0009_enquiry_core.sql", owner: "enquiry" },
+];
+
+export const DEFAULT_RUNNER_OWNERS: readonly MigrationOwner[] = ["identity", "appointments"];
+
+export function listMigrationFilesOnDisk(): string[] {
+  return readdirSync(join(process.cwd(), "drizzle"))
+    .filter((name) => /^\d+_.*\.sql$/.test(name) && !name.endsWith(".down.sql"))
+    .sort();
+}
+
+/** SQL text of the migrations owned by `owners` (default: all owners, as test worlds need), in manifest order. */
+export function readIdentityMigrationFiles(
+  owners: readonly MigrationOwner[] = ["identity", "appointments", "enquiry"],
+): string[] {
   const directory = join(process.cwd(), "drizzle");
-  return readdirSync(directory)
-    .filter(
-      (name) => /^\d+_.*\.sql$/.test(name) && !name.endsWith(".down.sql"),
-    )
-    .sort()
-    .map((name) => readFileSync(join(directory, name), "utf8"));
+  const onDisk = listMigrationFilesOnDisk();
+  const listed = MIGRATION_MANIFEST.map((entry) => entry.file);
+  if (onDisk.join("|") !== listed.join("|")) {
+    throw new Error("MIGRATION_MANIFEST_OUT_OF_SYNC");
+  }
+  return MIGRATION_MANIFEST.filter((entry) => owners.includes(entry.owner)).map((entry) =>
+    readFileSync(join(directory, entry.file), "utf8"),
+  );
 }
 
 export async function applyIdentityMigrationSql(
   execSql: (sql: string) => Promise<unknown>,
+  owners?: readonly MigrationOwner[],
 ): Promise<void> {
-  for (const sql of readIdentityMigrationFiles()) {
+  for (const sql of readIdentityMigrationFiles(owners)) {
     await execSql(sql);
   }
+}
+
+/** Owners a CLI runner should apply: the historical scope, plus enquiry only on explicit request. */
+export function runnerOwners(env: Record<string, string | undefined> = process.env): MigrationOwner[] {
+  return env.MIGRATE_ENQUIRY === "true" ? [...DEFAULT_RUNNER_OWNERS, "enquiry"] : [...DEFAULT_RUNNER_OWNERS];
 }

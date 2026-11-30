@@ -25,6 +25,7 @@
     "docs:audit": "node scripts/docs-governance.mjs audit",
     "docs:validate": "node scripts/docs-governance.mjs validate",
     "docs:report": "node scripts/docs-governance.mjs report",
+    "test:pg": "node scripts/run-pg-tests.mjs",
     "test:network": "tsx scripts/check-source-urls.ts"
   },
   "dependencies": {

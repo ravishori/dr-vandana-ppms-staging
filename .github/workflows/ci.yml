@@ -17,9 +17,13 @@ jobs:
           cache: npm
       - run: npm install
       - run: npm test
+        env:
+          # capped to avoid the known V8 out-of-memory failures of the default parallel run
+          TEST_CONCURRENCY: "4"
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run docs:validate
+      - run: npm run qa:validate
       - run: npm run build
       - run: npm run test:network
         env:
@@ -51,7 +55,8 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm install
-      - run: npx tsx --test --test-concurrency=1 src/lib/appointments/booking.pg.test.ts src/lib/appointments/lifecycle.pg.test.ts src/lib/notifications/dispatcher.pg.test.ts src/lib/identity/schema.pg.test.ts
+      # discovers every *.pg.test.ts file, runs them serially, and fails on zero tests, skips or failures
+      - run: npm run test:pg
         env:
           APPOINTMENT_PG_URL: postgres://postgres:postgres@localhost:5432/appointments
           AUTH_SESSION_SECRET: ci-placeholder-session-secret-32chars

@@ -6,9 +6,10 @@ import { isValidEmail, normalizeEmail, normalizeMobile } from "@/lib/identity/no
 /**
  * Field-level encryption for enquiry data (design section 4).
  *
- * Envelope:  v2.<keyVersion>.<iv>.<tag>.<ciphertext>   (base64url parts; 96-bit random IV; 128-bit tag)
- * AAD:       table, column, public id and key version, so a ciphertext cannot be moved to another record, column or
- *            key version. The existing MFA format (`v1.`) and key are not touched or used here.
+ * Envelope:  v2.<keyVersion>.<iv>.<tag>.<ciphertext>   (canonical base64url parts; 96-bit random IV; 128-bit tag)
+ * AAD:       table, column, the record's public id, the row's own UUID when the table has several rows per public id
+ *            (activities), and the key version - so a ciphertext cannot be moved to another record, column, table,
+ *            activity or key version. The existing MFA format (`v1.`) and key are not touched or used here.
  *
  * Errors carry a fixed code only. No error message, log line or return value contains plaintext or key material, and
  * every authentication failure (wrong key, tampering, wrong binding) is reported identically as `decrypt_failed`.
@@ -36,20 +37,30 @@ export type FieldBinding = {
   column: string;
   /** The record's public id (ENQ-/REQ-); for activities, the parent's public id. */
   publicId: string;
+  /** Required for `enquiry_activities` (the activity's own UUID); forbidden for the other tables. */
+  recordId?: string;
 };
 
 const ENVELOPE = /^v2\.([1-9][0-9]{0,4})\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]+)$/;
 const COLUMN = /^[a-z][a-z0-9_]{0,62}_ct$/;
 const PUBLIC_ID = /^(ENQ|REQ)-[2-9A-HJKMNP-Z]{8}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TABLES = new Set(["enquiries", "appointment_requests", "enquiry_activities"]);
 const MAX_PLAINTEXT_BYTES = 8000;
 const SEPARATOR = String.fromCharCode(0);
 
 function aad(binding: FieldBinding, keyVersion: number): Buffer {
-  if (!COLUMN.test(binding.column) || !PUBLIC_ID.test(binding.publicId)) {
+  const perRow = binding.table === "enquiry_activities";
+  if (
+    !TABLES.has(binding.table) ||
+    !COLUMN.test(binding.column) ||
+    !PUBLIC_ID.test(binding.publicId) ||
+    (perRow ? binding.recordId === undefined || !UUID.test(binding.recordId) : binding.recordId !== undefined)
+  ) {
     throw new EnquiryCryptoError("invalid_binding");
   }
   return Buffer.from(
-    ["ppms-enquiry-v2", binding.table, binding.column, binding.publicId, String(keyVersion)].join(SEPARATOR),
+    ["ppms-enquiry-v2", binding.table, binding.column, binding.publicId, binding.recordId ?? "", String(keyVersion)].join(SEPARATOR),
     "utf8",
   );
 }
@@ -59,17 +70,24 @@ function enabled(ring: EnquiryKeyring) {
   return ring;
 }
 
+/** Decodes base64url and rejects any spelling that is not the canonical encoding of the decoded bytes. */
+function canonical(part: string): Buffer | null {
+  const bytes = Buffer.from(part, "base64url");
+  return bytes.toString("base64url") === part ? bytes : null;
+}
+
 export function encryptField(ring: EnquiryKeyring, binding: FieldBinding, plaintext: string): string {
   const active = enabled(ring);
   if (plaintext === "" || Buffer.byteLength(plaintext, "utf8") > MAX_PLAINTEXT_BYTES) {
     throw new EnquiryCryptoError("invalid_plaintext");
   }
-  const version = active.currentVersion;
-  const key = active.dataKeys.get(version);
+  const version = active.currentDataVersion;
+  const key = active.dataKey(version);
   if (!key) throw new EnquiryCryptoError("unknown_key_version");
+  const additional = aad(binding, version);
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
-  cipher.setAAD(aad(binding, version));
+  cipher.setAAD(additional);
   const body = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `v2.${version}.${iv.toString("base64url")}.${tag.toString("base64url")}.${body.toString("base64url")}`;
@@ -86,12 +104,14 @@ export function decryptField(ring: EnquiryKeyring, binding: FieldBinding, envelo
   const match = ENVELOPE.exec(envelope);
   if (!match) throw new EnquiryCryptoError("malformed_envelope");
   const version = Number(match[1]);
-  const key = active.dataKeys.get(version);
+  const key = active.dataKey(version);
   if (!key) throw new EnquiryCryptoError("unknown_key_version");
-  const iv = Buffer.from(match[2], "base64url");
-  const tag = Buffer.from(match[3], "base64url");
-  const body = Buffer.from(match[4], "base64url");
-  if (iv.length !== 12 || tag.length !== 16 || body.length === 0) throw new EnquiryCryptoError("malformed_envelope");
+  const iv = canonical(match[2]);
+  const tag = canonical(match[3]);
+  const body = canonical(match[4]);
+  if (!iv || !tag || !body || iv.length !== 12 || tag.length !== 16 || body.length === 0) {
+    throw new EnquiryCryptoError("malformed_envelope");
+  }
   const additional = aad(binding, version);
   try {
     const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
@@ -103,26 +123,85 @@ export function decryptField(ring: EnquiryKeyring, binding: FieldBinding, envelo
   }
 }
 
-function blindIndex(ring: EnquiryKeyring, kind: "mobile" | "email", normalized: string): string {
+function hmacHex(ring: EnquiryKeyring, version: number, label: string, value: string): string {
   const active = enabled(ring);
-  return createHmac("sha256", active.blindIndexKey)
-    .update(`ppms-enquiry-bidx-v1|${kind}|${normalized}`, "utf8")
-    .digest("hex");
+  const key = active.blindIndexKey(version);
+  if (!key) throw new EnquiryCryptoError("unknown_key_version");
+  return createHmac("sha256", key).update(`${label}|${value}`, "utf8").digest("hex");
 }
 
-/** Normalises with the identity module's rules, then HMACs. Returns null for an unusable number. */
+export type VersionedHash = { version: number; value: string };
+
+function normalizedMobile(mobile: string): string | null {
+  return normalizeMobile(mobile);
+}
+function normalizedEmail(email: string): string | null {
+  return isValidEmail(email) ? normalizeEmail(email) : null;
+}
+
+/** Blind index under the current blind-index key. Null for an unusable number. */
 export function mobileBlindIndex(ring: EnquiryKeyring, mobile: string): string | null {
-  const normalized = normalizeMobile(mobile);
-  return normalized ? blindIndex(ring, "mobile", normalized) : null;
+  const normalized = normalizedMobile(mobile);
+  return normalized ? hmacHex(ring, enabled(ring).currentBlindIndexVersion, "ppms-enquiry-bidx-v1|mobile", normalized) : null;
 }
 
 export function emailBlindIndex(ring: EnquiryKeyring, email: string): string | null {
-  if (!isValidEmail(email)) return null;
-  return blindIndex(ring, "email", normalizeEmail(email));
+  const normalized = normalizedEmail(email);
+  return normalized ? hmacHex(ring, enabled(ring).currentBlindIndexVersion, "ppms-enquiry-bidx-v1|email", normalized) : null;
+}
+
+/**
+ * Dual-index lookup during a blind-index key rotation: one value per configured key version. Query with
+ * `bidx_key_version = <version> AND mobile_bidx = <value>` for each pair (or `ANY`) so rows indexed under the old key
+ * keep matching until the re-index job has moved every row to the current version.
+ */
+export function mobileBlindIndexes(ring: EnquiryKeyring, mobile: string): VersionedHash[] {
+  const normalized = normalizedMobile(mobile);
+  if (!normalized) return [];
+  return enabled(ring)
+    .blindIndexVersions()
+    .map((version) => ({ version, value: hmacHex(ring, version, "ppms-enquiry-bidx-v1|mobile", normalized) }));
+}
+
+export function emailBlindIndexes(ring: EnquiryKeyring, email: string): VersionedHash[] {
+  const normalized = normalizedEmail(email);
+  if (!normalized) return [];
+  return enabled(ring)
+    .blindIndexVersions()
+    .map((version) => ({ version, value: hmacHex(ring, version, "ppms-enquiry-bidx-v1|email", normalized) }));
 }
 
 /** Server-side hash of the client's idempotency key. The key is random and high-entropy; no secret is involved. */
 export function hashIdempotencyKey(key: string): string {
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(key)) throw new EnquiryCryptoError("invalid_input");
   return createHash("sha256").update(`ppms-enquiry-idem-v1|${key}`, "utf8").digest("hex");
+}
+
+function canonicalPayload(parts: Record<string, string | number | boolean | null>): string {
+  return JSON.stringify(Object.keys(parts).sort().map((name) => [name, parts[name]]));
+}
+
+/**
+ * Fingerprint of the normalised request content, keyed with the blind-index key under a distinct label. It is stored
+ * with the record and compared when an idempotency key is seen again, so a replay returns the original response only
+ * to a request with the same content; the same key with different content is a conflict that reveals nothing.
+ */
+export function requestFingerprint(ring: EnquiryKeyring, parts: Record<string, string | number | boolean | null>): VersionedHash {
+  const version = enabled(ring).currentBlindIndexVersion;
+  return { version, value: hmacHex(ring, version, "ppms-enquiry-fp-v1", canonicalPayload(parts)) };
+}
+
+export type IdempotencyDecision = "NEW" | "REPLAY" | "CONFLICT";
+
+/** Compares a new request with the stored fingerprint of an earlier request that used the same idempotency key. */
+export function evaluateIdempotentReplay(
+  ring: EnquiryKeyring,
+  stored: { fingerprint: string; bidxKeyVersion: number } | null,
+  parts: Record<string, string | number | boolean | null>,
+): IdempotencyDecision {
+  if (!stored) return "NEW";
+  const active = enabled(ring);
+  if (!active.blindIndexKey(stored.bidxKeyVersion)) return "CONFLICT"; // fail closed: cannot prove it is the same request
+  const again = hmacHex(ring, stored.bidxKeyVersion, "ppms-enquiry-fp-v1", canonicalPayload(parts));
+  return again === stored.fingerprint ? "REPLAY" : "CONFLICT";
 }

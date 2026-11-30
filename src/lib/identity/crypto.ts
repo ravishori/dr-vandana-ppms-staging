@@ -86,6 +86,18 @@ function decodeMfaKey(key: string): Buffer {
   throw new Error("MFA_KEY_INVALID");
 }
 
+/** Decodes MFA key material with the exact rules the MFA cipher uses; null when it is not a usable key. */
+export function tryDecodeMfaKey(key: string | undefined): Buffer | null {
+  if (!key) {
+    return null;
+  }
+  try {
+    return decodeMfaKey(key);
+  } catch {
+    return null;
+  }
+}
+
 export function isMfaKeyUsable(key: string | undefined): boolean {
   if (!key) {
     return false;

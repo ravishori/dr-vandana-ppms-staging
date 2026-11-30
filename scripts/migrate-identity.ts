@@ -2,7 +2,8 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 
 import { seedIdentityCatalog } from "../src/lib/identity/catalog";
-import { applyIdentityMigrationSql, practiceSchema } from "../src/lib/identity/db";
+import { applyIdentityMigrationSql, practiceSchema, runnerOwners } from "../src/lib/identity/db";
+import { verifyEnquirySchema } from "../src/lib/enquiry/schema-verification";
 import { assertStagingMigrateTarget } from "../src/lib/identity/migrate-target-guard";
 import {
   formatSchemaVerification,
@@ -32,19 +33,30 @@ async function main() {
 
   const sql = postgres(databaseUrl, { max: 1, prepare: false });
   try {
-    await applyIdentityMigrationSql((statement) => sql.unsafe(statement));
+    const owners = runnerOwners();
+    await applyIdentityMigrationSql((statement) => sql.unsafe(statement), owners);
     const db = drizzle(sql, { schema: practiceSchema });
     await seedIdentityCatalog(db, new Date());
     const verification = await verifyPracticeSchema(async (text) => {
       const rows = await sql.unsafe(text);
       return rows as unknown as Record<string, unknown>[];
-    }, { includeEnquiry: true });
+    });
     if (verification.status !== "PASS") {
       console.error(formatSchemaVerification(verification));
       console.error(
         "Migration applied but required production constraints are missing. btree_gist and appointments_blocking_occupied_excl are mandatory.",
       );
       process.exit(1);
+    }
+    if (owners.includes("enquiry")) {
+      const enquiry = await verifyEnquirySchema(async (text) => {
+        const rows = await sql.unsafe(text);
+        return rows as unknown as Record<string, unknown>[];
+      });
+      if (enquiry.status !== "PASS") {
+        console.error(formatSchemaVerification(enquiry));
+        process.exit(1);
+      }
     }
     console.info("Identity migration applied.");
     console.info("SCHEMA PASS");

@@ -1,19 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { loadEnquiryKeyring, type EnquiryKeyring } from "@/lib/enquiry/config";
-import { emailBlindIndex, encryptField, hashIdempotencyKey, mobileBlindIndex } from "@/lib/enquiry/crypto";
+import { emailBlindIndex, encryptField, hashIdempotencyKey, mobileBlindIndex, requestFingerprint } from "@/lib/enquiry/crypto";
 import { generatePublicId } from "@/lib/identity/crypto";
 
 /** Test-only helpers: synthetic keys generated per call, synthetic people, no real data. Not imported by application code. */
-export function createTestEnquiryKeyring(): Extract<EnquiryKeyring, { enabled: true }> {
+export function createTestEnquiryKeyring(extraEnv: Record<string, string | undefined> = {}): EnquiryKeyring {
   const hex = () => randomBytes(32).toString("hex");
   const ring = loadEnquiryKeyring({
     ENQUIRY_STORAGE_ENABLED: "true",
     ENQUIRY_DATA_KEYS: `1:${hex()}`,
     ENQUIRY_DATA_KEY_CURRENT: "1",
     ENQUIRY_BLIND_INDEX_KEY: hex(),
+    ...extraEnv,
   });
-  if (!ring.enabled) throw new Error("test_keyring_disabled");
   return ring;
 }
 
@@ -50,6 +50,8 @@ export function validEnquiryRow(ring: EnquiryKeyring, over: Row = {}): Row {
     privacy_ack_at: now,
     key_version: 1,
     idempotency_hash: hashIdempotencyKey(randomBytes(24).toString("base64url")),
+    bidx_key_version: 1,
+    request_fingerprint: requestFingerprint(ring, { id: randomUUID() }).value,
     assigned_to_user_id: null,
     created_at: now,
     updated_at: now,
@@ -94,6 +96,8 @@ export function validRequestRow(ring: EnquiryKeyring, over: Row = {}): Row {
     privacy_ack_at: now,
     key_version: 1,
     idempotency_hash: hashIdempotencyKey(randomBytes(24).toString("base64url")),
+    bidx_key_version: 1,
+    request_fingerprint: requestFingerprint(ring, { id: randomUUID() }).value,
     assigned_to_user_id: null,
     created_at: now,
     updated_at: now,
@@ -127,4 +131,34 @@ export function insertSql(table: string, row: Row): { text: string; values: (str
     text: `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map((_, i) => `$${i + 1}`).join(", ")})`,
     values: columns.map((column) => row[column]),
   };
+}
+
+/** A valid activity row for a parent record; the note is bound to the activity's own id. */
+export function validActivityRow(
+  ring: EnquiryKeyring,
+  parent: { table: "enquiries" | "appointment_requests"; id: string; publicId: string },
+  actorUserId: string,
+  over: Row = {},
+): Row {
+  const id = randomUUID();
+  const withNote = over.activity_type === "NOTE" && over.note_ct === undefined;
+  const base: Row = {
+    id,
+    enquiry_id: parent.table === "enquiries" ? parent.id : null,
+    appointment_request_id: parent.table === "appointment_requests" ? parent.id : null,
+    activity_type: "CALL_ATTEMPT",
+    note_ct: null,
+    key_version: null,
+    redacted_at: null,
+    from_status: null,
+    to_status: null,
+    actor_user_id: actorUserId,
+    created_at: "2026-11-30T10:00:00+00:00",
+  };
+  const row: Row = { ...base, ...over };
+  if (withNote) {
+    row.note_ct = encryptField(ring, { table: "enquiry_activities", column: "note_ct", publicId: parent.publicId, recordId: row.id as string }, "synthetic note");
+    row.key_version = 1;
+  }
+  return row;
 }

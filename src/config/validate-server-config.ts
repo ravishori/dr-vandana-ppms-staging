@@ -13,6 +13,7 @@ import {
   runtimeEnvironmentProblems,
 } from "@/config/runtime-environment";
 import { evaluateIdentityRateLimitReadiness } from "@/config/rate-limit-readiness";
+import { validateEnquiryConfigAtStartup } from "@/lib/enquiry/runtime";
 import { logStructured } from "@/lib/observability/logger";
 
 /**
@@ -24,6 +25,9 @@ import { logStructured } from "@/lib/observability/logger";
  */
 export function validateServerConfigAtStartup(): void {
   assertRuntimeEnvironmentSafe();
+  // Fail closed: an invalid ENQUIRY_STORAGE_ENABLED value, or enabled storage with invalid keys, stops startup.
+  // With storage disabled (the default) this does nothing else.
+  validateEnquiryConfigAtStartup();
   try {
     for (const problem of runtimeEnvironmentProblems()) {
       logStructured(problem.severity, {

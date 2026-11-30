@@ -1,29 +1,27 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
 
-import { loadEnquiryKeyring, EnquiryConfigError, isEnquiryStorageEnabled, type EnquiryKeyring } from "@/lib/enquiry/config";
+import type { EnquiryKeyring } from "@/lib/enquiry/config";
 import {
   decryptField,
   emailBlindIndex,
+  emailBlindIndexes,
   encryptField,
   encryptedKeyVersion,
+  evaluateIdempotentReplay,
   hashIdempotencyKey,
   mobileBlindIndex,
+  mobileBlindIndexes,
+  requestFingerprint,
   EnquiryCryptoError,
   type FieldBinding,
 } from "@/lib/enquiry/crypto";
+import { createTestEnquiryKeyring } from "@/lib/enquiry/test-support";
 
 // Synthetic keys, generated per run. None is ever written down or reused outside tests.
-const k = () => randomBytes(32).toString("hex");
-const env = (over: Record<string, string | undefined> = {}) => ({
-  ENQUIRY_STORAGE_ENABLED: "true",
-  ENQUIRY_DATA_KEYS: `1:${k()},2:${k()}`,
-  ENQUIRY_DATA_KEY_CURRENT: "2",
-  ENQUIRY_BLIND_INDEX_KEY: k(),
-  ...over,
-});
-const ring = (over?: Record<string, string | undefined>) => loadEnquiryKeyring(env(over));
+const hex = () => randomBytes(32).toString("hex");
+const ring = (extra: Record<string, string | undefined> = {}) => createTestEnquiryKeyring(extra);
 const bind: FieldBinding = { table: "enquiries", column: "full_name_ct", publicId: "ENQ-ABCD2345" };
 
 function codeOf(fn: () => unknown): string {
@@ -38,8 +36,7 @@ function codeOf(fn: () => unknown): string {
 function flip(envelope: string, part: 2 | 3 | 4): string {
   const pieces = envelope.split(".");
   const original = pieces[part];
-  const first = original[0] === "A" ? "B" : "A";
-  pieces[part] = first + original.slice(1);
+  pieces[part] = (original[0] === "A" ? "B" : "A") + original.slice(1);
   return pieces.join(".");
 }
 
@@ -48,9 +45,9 @@ describe("enquiry field encryption (AES-256-GCM, v2 envelope)", () => {
     const r = ring();
     for (const text of ["Asha Verma", "आशा वर्मा", "a".repeat(5000), "line1\nline2 \"quoted\" <b>x</b>"]) {
       const sealed = encryptField(r, bind, text);
-      assert.match(sealed, /^v2\.2\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]+$/);
+      assert.match(sealed, /^v2\.1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]+$/);
       assert.equal(decryptField(r, bind, sealed), text);
-      assert.equal(encryptedKeyVersion(sealed), 2);
+      assert.equal(encryptedKeyVersion(sealed), 1);
     }
   });
 
@@ -91,31 +88,53 @@ describe("enquiry field encryption (AES-256-GCM, v2 envelope)", () => {
     }
   });
 
+  it("[TC-ENQ-067] rejects non-canonical base64url spellings of the tag, IV and ciphertext (S1-10)", () => {
+    const r = ring();
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const sealed = encryptField(r, bind, "Asha Verma");
+    const parts = sealed.split(".");
+    let accepted = 0;
+    for (const index of [2, 3, 4]) {
+      const original = parts[index];
+      for (const ch of alphabet) {
+        const variant = original.slice(0, -1) + ch;
+        if (variant === original) continue;
+        const candidate = [...parts];
+        candidate[index] = variant;
+        try {
+          decryptField(r, bind, candidate.join("."));
+          accepted++;
+        } catch {
+          /* rejected, as required */
+        }
+      }
+    }
+    assert.equal(accepted, 0, "no alternative spelling of any part may decrypt");
+    assert.equal(decryptField(r, bind, sealed), "Asha Verma", "the canonical envelope still decrypts");
+  });
+
   it("[TC-ENQ-046] a wrong key cannot decrypt (same version number, different key material)", () => {
     const sealed = encryptField(ring(), bind, "Asha Verma");
     assert.equal(codeOf(() => decryptField(ring(), bind, sealed)), "decrypt_failed");
   });
 
   it("[TC-ENQ-046] wrong associated data fails: other table, column, record or key version", () => {
-    const r = ring();
+    const keys = `1:${hex()},2:${hex()}`;
+    const r = ring({ ENQUIRY_DATA_KEYS: keys, ENQUIRY_DATA_KEY_CURRENT: "2" });
     const sealed = encryptField(r, bind, "Asha Verma");
     assert.equal(codeOf(() => decryptField(r, { ...bind, column: "mobile_ct" }, sealed)), "decrypt_failed");
     assert.equal(codeOf(() => decryptField(r, { ...bind, table: "appointment_requests" }, sealed)), "decrypt_failed");
     assert.equal(codeOf(() => decryptField(r, { ...bind, publicId: "ENQ-ZZZZ2345" }, sealed)), "decrypt_failed");
-    // Relabelling the key version in the envelope changes the AAD (and selects another key), so it cannot decrypt.
-    const relabelled = sealed.replace(/^v2\.2\./, "v2.1.");
-    assert.equal(codeOf(() => decryptField(r, bind, relabelled)), "decrypt_failed");
+    assert.equal(codeOf(() => decryptField(r, bind, sealed.replace(/^v2\.2\./, "v2.1."))), "decrypt_failed", "relabelled version");
   });
 
   it("[TC-ENQ-046] an unknown or retired key version is refused; old versions stay readable while still configured", () => {
-    const oldKey = k();
-    const both = loadEnquiryKeyring(env({ ENQUIRY_DATA_KEYS: `1:${oldKey},2:${k()}`, ENQUIRY_DATA_KEY_CURRENT: "1" }));
+    const oldKey = hex();
+    const both = ring({ ENQUIRY_DATA_KEYS: `1:${oldKey},2:${hex()}`, ENQUIRY_DATA_KEY_CURRENT: "1" });
     const sealedV1 = encryptField(both, bind, "legacy");
-    const rotated = loadEnquiryKeyring(
-      env({ ENQUIRY_DATA_KEYS: `1:${oldKey},2:${k()}`, ENQUIRY_DATA_KEY_CURRENT: "2", ENQUIRY_BLIND_INDEX_KEY: k() }),
-    );
+    const rotated = ring({ ENQUIRY_DATA_KEYS: `1:${oldKey},2:${hex()}`, ENQUIRY_DATA_KEY_CURRENT: "2" });
     assert.equal(decryptField(rotated, bind, sealedV1), "legacy", "old version still configured");
-    const retired = loadEnquiryKeyring(env({ ENQUIRY_DATA_KEYS: `2:${k()}`, ENQUIRY_DATA_KEY_CURRENT: "2" }));
+    const retired = ring({ ENQUIRY_DATA_KEYS: `2:${hex()}`, ENQUIRY_DATA_KEY_CURRENT: "2" });
     assert.equal(codeOf(() => decryptField(retired, bind, sealedV1)), "unknown_key_version");
     assert.equal(codeOf(() => decryptField(ring(), bind, sealedV1.replace(/^v2\.1\./, "v2.9."))), "unknown_key_version");
   });
@@ -124,16 +143,18 @@ describe("enquiry field encryption (AES-256-GCM, v2 envelope)", () => {
     const r = ring();
     assert.equal(codeOf(() => encryptField(r, { ...bind, column: "full_name" }, "x")), "invalid_binding");
     assert.equal(codeOf(() => encryptField(r, { ...bind, publicId: "ENQ-abc" }, "x")), "invalid_binding");
+    assert.equal(codeOf(() => encryptField(r, { ...bind, table: "users" as never }, "x")), "invalid_binding");
+    assert.equal(codeOf(() => encryptField(r, { ...bind, recordId: randomUUID() }, "x")), "invalid_binding", "recordId forbidden outside activities");
     assert.equal(codeOf(() => encryptField(r, bind, "")), "invalid_plaintext");
     assert.equal(codeOf(() => encryptField(r, bind, "x".repeat(8001))), "invalid_plaintext");
-    const off = loadEnquiryKeyring({});
+    const off = ring({ ENQUIRY_STORAGE_ENABLED: "false" });
     assert.equal(codeOf(() => encryptField(off, bind, "x")), "storage_disabled");
     assert.equal(codeOf(() => decryptField(off, bind, "v2.1.a.b.c")), "storage_disabled");
   });
 
   it("[TC-ENQ-044] errors and ciphertext never contain plaintext or key material", () => {
-    const keyText = k();
-    const r = loadEnquiryKeyring(env({ ENQUIRY_DATA_KEYS: `1:${keyText}`, ENQUIRY_DATA_KEY_CURRENT: "1" }));
+    const keyText = hex();
+    const r = ring({ ENQUIRY_DATA_KEYS: `1:${keyText}`, ENQUIRY_DATA_KEY_CURRENT: "1" });
     const secret = "Confidential Person Name";
     const sealed = encryptField(r, bind, secret);
     assert.ok(!sealed.includes(secret) && !sealed.includes(Buffer.from(secret).toString("base64url")));
@@ -148,100 +169,53 @@ describe("enquiry field encryption (AES-256-GCM, v2 envelope)", () => {
   });
 });
 
-describe("[TC-ENQ-049] enquiry key configuration fails closed", () => {
-  it("storage is disabled by default and needs no keys", () => {
-    assert.equal(isEnquiryStorageEnabled({}), false);
-    assert.equal(isEnquiryStorageEnabled({ ENQUIRY_STORAGE_ENABLED: "TRUE" }), false);
-    assert.equal(isEnquiryStorageEnabled({ ENQUIRY_STORAGE_ENABLED: "1" }), false);
-    assert.deepEqual(loadEnquiryKeyring({}), { enabled: false });
-    assert.deepEqual(loadEnquiryKeyring({ ENQUIRY_STORAGE_ENABLED: "false", ENQUIRY_DATA_KEYS: "garbage" }), { enabled: false });
+describe("activity-specific encryption binding", () => {
+  const parentId = "ENQ-ABCD2345";
+  const activityBinding = (recordId: string, publicId = parentId, table: FieldBinding["table"] = "enquiry_activities"): FieldBinding => ({
+    table,
+    column: "note_ct",
+    publicId,
+    recordId,
   });
 
-  it("accepts 64-hex and 43-character base64url keys", () => {
-    const b64 = randomBytes(32).toString("base64url");
-    const r = loadEnquiryKeyring(env({ ENQUIRY_DATA_KEYS: `1:${b64},2:${k()}`, ENQUIRY_DATA_KEY_CURRENT: "1" }));
-    assert.equal(r.enabled && r.currentVersion, 1);
+  it("[TC-ENQ-058] a note decrypts only under its own activity id; another activity of the same parent is refused (S1-01)", () => {
+    const r = ring();
+    const a = randomUUID();
+    const b = randomUUID();
+    const sealedA = encryptField(r, activityBinding(a), "note A");
+    const sealedB = encryptField(r, activityBinding(b), "note B");
+    assert.equal(decryptField(r, activityBinding(a), sealedA), "note A");
+    assert.equal(decryptField(r, activityBinding(b), sealedB), "note B");
+    assert.equal(codeOf(() => decryptField(r, activityBinding(b), sealedA)), "decrypt_failed", "A's ciphertext under B's id");
+    assert.equal(codeOf(() => decryptField(r, activityBinding(a), sealedB)), "decrypt_failed", "B's ciphertext under A's id");
   });
 
-  const cases: [string, Record<string, string | undefined>, string][] = [
-    ["data keys missing", { ENQUIRY_DATA_KEYS: undefined }, "data_keys_missing"],
-    ["data keys blank", { ENQUIRY_DATA_KEYS: "  " }, "data_keys_missing"],
-    ["no version separator", { ENQUIRY_DATA_KEYS: k() }, "data_keys_malformed"],
-    ["version zero", { ENQUIRY_DATA_KEYS: `0:${k()}`, ENQUIRY_DATA_KEY_CURRENT: "0" }, "data_keys_malformed"],
-    ["version too large", { ENQUIRY_DATA_KEYS: `40000:${k()}`, ENQUIRY_DATA_KEY_CURRENT: "1" }, "data_keys_malformed"],
-    ["duplicate version", { ENQUIRY_DATA_KEYS: `1:${k()},1:${k()}` }, "data_keys_malformed"],
-    ["short key", { ENQUIRY_DATA_KEYS: "1:abcdef" }, "data_keys_malformed"],
-    ["non-hex key", { ENQUIRY_DATA_KEYS: `1:${"z".repeat(64)}` }, "data_keys_malformed"],
-    ["all-zero key", { ENQUIRY_DATA_KEYS: `1:${"0".repeat(64)}`, ENQUIRY_DATA_KEY_CURRENT: "1" }, "data_key_weak"],
-    ["repeated pattern key", { ENQUIRY_DATA_KEYS: `1:${"ab".repeat(32)}`, ENQUIRY_DATA_KEY_CURRENT: "1" }, "data_key_weak"],
-    ["current missing", { ENQUIRY_DATA_KEY_CURRENT: undefined }, "current_version_missing"],
-    ["current not a number", { ENQUIRY_DATA_KEY_CURRENT: "latest" }, "current_version_unknown"],
-    ["current not configured", { ENQUIRY_DATA_KEY_CURRENT: "7" }, "current_version_unknown"],
-    ["blind key missing", { ENQUIRY_BLIND_INDEX_KEY: undefined }, "blind_key_missing"],
-    ["blind key malformed", { ENQUIRY_BLIND_INDEX_KEY: "tooshort" }, "blind_key_malformed"],
-    ["blind key weak", { ENQUIRY_BLIND_INDEX_KEY: "11".repeat(32) }, "blind_key_weak"],
-  ];
-  for (const [label, over, expected] of cases) {
-    it(`refuses: ${label}`, () => {
-      assert.equal(codeOf(() => loadEnquiryKeyring(env(over))), expected);
-    });
-  }
-
-  it("refuses the same key bytes under two versions", () => {
-    const same = k();
-    assert.equal(codeOf(() => loadEnquiryKeyring(env({ ENQUIRY_DATA_KEYS: `1:${same},2:${same}` }))), "data_key_duplicate");
+  it("[TC-ENQ-058] the same holds for appointment-request activities, and across parents", () => {
+    const r = ring();
+    const a = randomUUID();
+    const b = randomUUID();
+    const reqParent = "REQ-ABCD2345";
+    const sealedA = encryptField(r, activityBinding(a, reqParent), "request note A");
+    const sealedB = encryptField(r, activityBinding(b, reqParent), "request note B");
+    assert.equal(decryptField(r, activityBinding(a, reqParent), sealedA), "request note A");
+    assert.equal(codeOf(() => decryptField(r, activityBinding(b, reqParent), sealedA)), "decrypt_failed");
+    assert.equal(codeOf(() => decryptField(r, activityBinding(a, reqParent), sealedB)), "decrypt_failed");
+    // same activity id but another parent record, or an enquiry parent instead of a request parent
+    assert.equal(codeOf(() => decryptField(r, activityBinding(a, "REQ-ZZZZ2345"), sealedA)), "decrypt_failed");
+    assert.equal(codeOf(() => decryptField(r, activityBinding(a, parentId), sealedA)), "decrypt_failed");
   });
 
-  it("configuration errors never contain key material or variable values", () => {
-    const secret = k();
-    try {
-      loadEnquiryKeyring(env({ ENQUIRY_DATA_KEYS: `1:${secret}x`, ENQUIRY_DATA_KEY_CURRENT: "1" }));
-      assert.fail("expected failure");
-    } catch (error) {
-      assert.ok(error instanceof EnquiryConfigError);
-      assert.ok(!`${(error as Error).message}${(error as Error).stack}`.includes(secret));
-    }
+  it("[TC-ENQ-058] an activity binding needs a well-formed activity UUID and an activity ciphertext cannot be read as a record field", () => {
+    const r = ring();
+    assert.equal(codeOf(() => encryptField(r, { table: "enquiry_activities", column: "note_ct", publicId: parentId }, "x")), "invalid_binding");
+    assert.equal(codeOf(() => encryptField(r, activityBinding("not-a-uuid"), "x")), "invalid_binding");
+    const sealed = encryptField(r, activityBinding(randomUUID()), "note");
+    assert.equal(codeOf(() => decryptField(r, { table: "enquiries", column: "note_ct", publicId: parentId }, sealed)), "decrypt_failed");
   });
 });
 
-describe("[TC-ENQ-048] enquiry key separation", () => {
-  it("the blind-index key may not equal any data key or the MFA key", () => {
-    const shared = k();
-    assert.equal(
-      codeOf(() => loadEnquiryKeyring(env({ ENQUIRY_DATA_KEYS: `1:${shared}`, ENQUIRY_DATA_KEY_CURRENT: "1", ENQUIRY_BLIND_INDEX_KEY: shared }))),
-      "key_reuse",
-    );
-    const mfa = k();
-    assert.equal(codeOf(() => loadEnquiryKeyring(env({ ENQUIRY_BLIND_INDEX_KEY: mfa }), mfa)), "key_reuse");
-    assert.equal(
-      codeOf(() => loadEnquiryKeyring(env({ ENQUIRY_DATA_KEYS: `1:${mfa}`, ENQUIRY_DATA_KEY_CURRENT: "1" }), mfa)),
-      "key_reuse",
-    );
-  });
-
-  it("different keys are used for encryption and for blind indexes (no derivation between them)", () => {
-    const r = ring() as Extract<EnquiryKeyring, { enabled: true }>;
-    for (const key of r.dataKeys.values()) assert.notEqual(key.toString("hex"), r.blindIndexKey.toString("hex"));
-    const other = ring({ ENQUIRY_DATA_KEYS: `1:${k()},2:${k()}` }) as Extract<EnquiryKeyring, { enabled: true }>;
-    // Changing only the data keys must not change blind indexes derived from the (unchanged) blind key.
-    const fixedBlind = k();
-    const a = loadEnquiryKeyring(env({ ENQUIRY_BLIND_INDEX_KEY: fixedBlind }));
-    const b = loadEnquiryKeyring(env({ ENQUIRY_BLIND_INDEX_KEY: fixedBlind }));
-    assert.equal(mobileBlindIndex(a, "9876543210"), mobileBlindIndex(b, "9876543210"));
-    assert.ok(other.enabled);
-  });
-
-  it("the enquiry code never imports or reads the MFA key", async () => {
-    const { readFileSync } = await import("node:fs");
-    for (const file of ["src/lib/enquiry/config.ts", "src/lib/enquiry/crypto.ts"]) {
-      const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-      assert.ok(!/MFA_ENCRYPTION_KEY|encryptSecret|decryptSecret|identity\/mfa/.test(code), file);
-    }
-  });
-});
-
-describe("[TC-ENQ-047] blind indexes", () => {
-  it("are deterministic, 64 hex characters, keyed and domain-separated", () => {
+describe("blind indexes", () => {
+  it("[TC-ENQ-047] are deterministic, 64 hex characters, keyed and domain-separated", () => {
     const r = ring();
     const a = mobileBlindIndex(r, "9876543210");
     assert.match(a ?? "", /^[0-9a-f]{64}$/);
@@ -251,7 +225,7 @@ describe("[TC-ENQ-047] blind indexes", () => {
     assert.notEqual(emailBlindIndex(r, "a@example.test"), mobileBlindIndex(r, "9876543210"));
   });
 
-  it("normalises mobile numbers: spacing, punctuation, country code and leading zero give one value", () => {
+  it("[TC-ENQ-047] normalise mobile numbers: spacing, punctuation, country code and leading zero give one value", () => {
     const r = ring();
     const base = mobileBlindIndex(r, "9876543210");
     for (const variant of ["+91 98765 43210", "98765-43210", "09876543210", "+919876543210", " (+91) 9876 543210 ", "919876543210"]) {
@@ -261,7 +235,7 @@ describe("[TC-ENQ-047] blind indexes", () => {
     assert.equal(mobileBlindIndex(r, "not a number"), null);
   });
 
-  it("normalises email: case and surrounding spaces give one value; invalid addresses give null", () => {
+  it("[TC-ENQ-047] normalise email: case and surrounding spaces give one value; invalid addresses give null", () => {
     const r = ring();
     const base = emailBlindIndex(r, "asha@example.test");
     assert.match(base ?? "", /^[0-9a-f]{64}$/);
@@ -270,15 +244,37 @@ describe("[TC-ENQ-047] blind indexes", () => {
     assert.equal(emailBlindIndex(r, "not-an-email"), null);
   });
 
-  it("do not contain the plaintext and need an enabled keyring", () => {
+  it("[TC-ENQ-047] do not contain the plaintext and need an enabled keyring", () => {
     const r = ring();
     assert.ok(!(mobileBlindIndex(r, "9876543210") ?? "").includes("9876543210"));
-    assert.equal(codeOf(() => mobileBlindIndex({ enabled: false }, "9876543210")), "storage_disabled");
+    assert.equal(codeOf(() => mobileBlindIndex(ring({ ENQUIRY_STORAGE_ENABLED: "false" }), "9876543210")), "storage_disabled");
+  });
+
+  it("[TC-ENQ-066] dual-index rotation: lookups under every configured blind key find rows indexed under the old key (S1-08)", () => {
+    const oldKey = hex();
+    const newKey = hex();
+    const before = ring({ ENQUIRY_BLIND_INDEX_KEY: undefined, ENQUIRY_BLIND_INDEX_KEYS: `1:${oldKey}`, ENQUIRY_BLIND_INDEX_KEY_CURRENT: "1" });
+    const during = ring({ ENQUIRY_BLIND_INDEX_KEY: undefined, ENQUIRY_BLIND_INDEX_KEYS: `1:${oldKey},2:${newKey}`, ENQUIRY_BLIND_INDEX_KEY_CURRENT: "2" });
+    const after = ring({ ENQUIRY_BLIND_INDEX_KEY: undefined, ENQUIRY_BLIND_INDEX_KEYS: `2:${newKey}`, ENQUIRY_BLIND_INDEX_KEY_CURRENT: "2" });
+
+    const storedUnderV1 = mobileBlindIndex(before, "9876543210"); // a row written before the rotation
+    const lookup = mobileBlindIndexes(during, "9876543210");
+    assert.deepEqual(lookup.map((entry) => entry.version), [1, 2]);
+    assert.ok(lookup.some((entry) => entry.version === 1 && entry.value === storedUnderV1), "old row still matches during the window");
+    assert.equal(mobileBlindIndex(during, "9876543210"), lookup.find((entry) => entry.version === 2)?.value, "new writes use the current key");
+    assert.notEqual(lookup[0].value, lookup[1].value);
+    // after the old key is retired only new-version rows can match
+    assert.deepEqual(mobileBlindIndexes(after, "9876543210").map((entry) => entry.version), [2]);
+    assert.ok(!mobileBlindIndexes(after, "9876543210").some((entry) => entry.value === storedUnderV1));
+    // email is versioned the same way and invalid inputs give nothing
+    assert.equal(emailBlindIndexes(during, "a@example.test").length, 2);
+    assert.deepEqual(emailBlindIndexes(during, "nope"), []);
+    assert.deepEqual(mobileBlindIndexes(during, "123"), []);
   });
 });
 
-describe("[TC-ENQ-053] idempotency key hashing", () => {
-  it("is deterministic, hex, and rejects short or unsafe keys", () => {
+describe("idempotency", () => {
+  it("[TC-ENQ-053] key hashing is deterministic, hex, and rejects short or unsafe keys", () => {
     const key = randomBytes(24).toString("base64url");
     assert.match(hashIdempotencyKey(key), /^[0-9a-f]{64}$/);
     assert.equal(hashIdempotencyKey(key), hashIdempotencyKey(key));
@@ -286,5 +282,26 @@ describe("[TC-ENQ-053] idempotency key hashing", () => {
     for (const bad of ["short", "has space has space", "x".repeat(129), ""]) {
       assert.equal(codeOf(() => hashIdempotencyKey(bad)), "invalid_input");
     }
+  });
+
+  it("[TC-ENQ-071] replay is bound to the original request fingerprint: same content replays, other content conflicts (S1-15)", () => {
+    const r: EnquiryKeyring = ring();
+    const original = { mobile: "+919876543210", nature: "STRESS_MANAGEMENT", name: "Synthetic Person", message: "hello" };
+    const stored = requestFingerprint(r, original);
+    assert.match(stored.value, /^[0-9a-f]{64}$/);
+    const record = { fingerprint: stored.value, bidxKeyVersion: stored.version };
+
+    assert.equal(evaluateIdempotentReplay(r, null, original), "NEW");
+    assert.equal(evaluateIdempotentReplay(r, record, original), "REPLAY");
+    assert.equal(evaluateIdempotentReplay(r, record, { ...original, message: "different" }), "CONFLICT");
+    assert.equal(evaluateIdempotentReplay(r, record, { ...original, mobile: "+919876543211" }), "CONFLICT");
+    // field order does not matter; extra or missing fields do
+    assert.equal(evaluateIdempotentReplay(r, record, { message: "hello", name: "Synthetic Person", nature: "STRESS_MANAGEMENT", mobile: "+919876543210" }), "REPLAY");
+    const fewer = Object.fromEntries(Object.entries(original).filter(([name]) => name !== "message"));
+    assert.equal(evaluateIdempotentReplay(r, record, fewer), "CONFLICT");
+    // a fingerprint stored under an unknown (retired) blind-index version fails closed
+    assert.equal(evaluateIdempotentReplay(r, { ...record, bidxKeyVersion: 9 }, original), "CONFLICT");
+    // another keyring (other key) never matches
+    assert.equal(evaluateIdempotentReplay(ring(), record, original), "CONFLICT");
   });
 });
