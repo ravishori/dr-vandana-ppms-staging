@@ -43,7 +43,7 @@ The "Production ready+" column of the report also counts the three already-live 
 - Deployment: local stack only; hosted staging blocked by the zero-cost decision (`DEPLOYMENT_STATUS.md`).
 
 ## Current milestone
-M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 (`6f70b2d`), S3 (`aae6d8f`), S4 (`dfd7818`/`0cfc0de`), S5 (`4e33ab0`) and S6 (gates recorded) complete; QA-Foundation Q1, Q2 and Q3 complete; Q4-Q6 remain**. Enquiry Modules A and B are design-only and not authorized to start. M13 (documentation system) and the authentication milestone are complete for local development.
+M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 (`6f70b2d`), S3 (`aae6d8f`), S4 (`dfd7818`/`0cfc0de`), S5 (`4e33ab0`) and S6 (gates recorded) complete; QA-Foundation Q1, Q2 and Q3 complete; Q4-Q6 remain**. Enquiry Modules A and B: **stage 1 (database foundation, encryption utility, key configuration) implemented on branch `feature/enquiry-stage1-db-foundation`; stage 2 awaits owner review.** M13 (documentation system) and the authentication milestone are complete for local development.
 
 ## Critical blockers
 1. No approved, commercially suitable hosting (Vercel Hobby is non-commercial; no paid plan approved – DEC-003).

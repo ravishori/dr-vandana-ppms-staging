@@ -27,6 +27,7 @@ verified on HTTPS, a hosted database, real email or live Upstash. "Local" eviden
 | MFA | TESTED_LOCAL | Dormant; re-activatable with `PSYCHOLOGIST_MFA_MODE=required`; SUPER_ADMIN always requires MFA. |
 
 ## Open findings and risks
+0. **Enquiry stage 1 (2026-11-30):** field encryption, blind indexes and key configuration exist but are not used by any feature; storage is disabled by default. Key custody, rotation procedure, encrypted backups and startup wiring are open. Full detail and threat-model update: `ENQUIRY_ENCRYPTION_ARCHITECTURE.md`.
 0. **M14 open items after S3:** real concurrent-connection tests are stage S5; mutation checks for the audit transaction need real PostgreSQL; no screen-reader or keyboard-only pass yet; the per-IP write limit can throttle a shared office network (design trade-off); resolved in S3: configuration rate limits, the two-tab `updated_at` token and pending reschedule proposals in conflict detection.
 0. Verified versus unverified: live-verified locally = login/logout, recovery including expiry, supersession and reuse, the 9th-attempt rate limit, isolation responses, route redirects. Automated only = hashing, session expiry, MFA, Upstash behaviour (fakes), fail-closed production config, CSRF defaults, ownership on every mutation. Unverified = anything over real HTTPS, real SMTP, live Upstash, Neon or PostgreSQL 16.
 1. **HTTPS cookie flags, real SMTP, live Upstash, PostgreSQL 16 and Neon behaviour are unverified.** (blocker for production)

@@ -46,6 +46,15 @@ Reports exist only as console output or temporary logs unless a path is shown; t
 | 2026-11-30 | `50b77c1` | local Windows, Node, PGlite | final gates, `TEST_CONCURRENCY=4 npm test`, two runs | 791 | 0 | 0 | scratchpad logs (temporary); both exit 0 |
 | 2026-11-30 | `50b77c1` | local Windows, disposable PostgreSQL 18.6 | all five `*.pg.test.ts` files, serial (`--test-concurrency=1`) | 13 | 0 | 0 | scratchpad log (temporary). Running them inside the full parallel suite against one shared database failed (6 failures from cross-file interference and OOM), so they must be run serially |
 
+| 2026-11-30 | `315fbce` | local Windows, Node 24.15, PGlite; machine with about 2.5 GB free memory | stage 1 gates, default `npm test`: **failed** (41 failed of 543 reported; many files lost to V8 out-of-memory crashes) | 502 | 41 | 0 | scratchpad log (temporary). Memory pressure on this machine, not a code defect: 0009 adds no measurable memory per test database (6 databases: 1589 MB without, 1574 MB with) |
+| 2026-11-30 | `315fbce` | same | stage 1 gates, `TEST_CONCURRENCY=4 npm test` twice: **both failed** (OOM crashes; 614 and 633 reported, 37 and 19 failed) | 577 | 37 | 0 | scratchpad logs (temporary); an earlier run at the previous commit (`50b77c1`) passed 791/791 twice with more free memory |
+| 2026-11-30 | `315fbce` | same | stage 1 gates, `TEST_CONCURRENCY=2 npm test`: **failed** (5 files lost to OOM; 804 passed, 5 failed) | 804 | 5 | 0 | scratchpad log (temporary) |
+| 2026-11-30 | `315fbce` | same | stage 1 gates, `TEST_CONCURRENCY=1 npm test` (serial): passed, exit 0 | 844 | 0 | 0 | scratchpad log (temporary) |
+| 2026-11-30 | `315fbce` | local Windows, disposable PostgreSQL 18.6 (`ppms_local_stage1`, port 18919) | all six `*.pg.test.ts` files serial (`--test-concurrency=1`) incl. migration 0009 apply, rollback, re-apply | 17 | 0 | 0 | scratchpad log (temporary) |
+
+| 2026-11-30 | `315fbce` | local Windows, Node 24.15, PGlite; about 11 GB free memory | stage 1 gates, `TEST_CONCURRENCY=4 npm test` twice (after memory was freed): both exit 0 | 844 | 0 | 0 | scratchpad logs (temporary); the earlier failing runs above happened with about 2.5-3.5 GB free |
+| 2026-11-30 | `315fbce` | same | stage 1 gates, default parallel `npm test` (reported separately, not part of the gate): **failed**, 827 passed and 8 failed of 835, two files lost to V8 out-of-memory crashes | 827 | 8 | 0 | scratchpad log (temporary); known flake, technical debt |
+
 ## M14 S5 mutation checks (manual, on a temporary copy of the source, restored byte-identical afterwards)
 Lock removed from the configuration write: caught (4 failing tests). Stale-revision check removed: caught (1). Audit call removed: caught (1). Both duplicate-closure checks removed: caught (1, via the unique index path). Two mutants survived and are equivalent: swallowing an audit error (PostgreSQL aborts the transaction after any failed statement, so the change still rolls back) and removing only the second of two overlapping duplicate checks.
 

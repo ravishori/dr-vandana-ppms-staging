@@ -7,7 +7,7 @@ M8 local authentication acceptance · M9 Gmail/Upstash hardening · M10 guarded 
 M12 zero-cost local architecture · M13 project-control documentation system (this folder).
 
 ## Current milestone
-**M14 - Availability management (plan approved 2026-11-30): S1 complete** (migration 0008 and schema verification, commit `ddb912b`); **S2 complete** (`6f70b2d`); **S3 complete** (psychologist availability page and Server Actions, `aae6d8f`); **S4 complete** (patient booking experience, `dfd7818` and `0cfc0de`). **S5 and S6 complete** (`4e33ab0`; gates in `TESTING_QA_STATUS.md`); QA-Foundation Q1-Q3 complete. **Next:** owner review of the prerequisites gate report; QA-Foundation Q4-Q6 remain. Plan: `M14_AVAILABILITY_PLAN.md`. Authentication milestone is closed for local development; its remaining items are hosted-only (see Blockers).
+**M14 - Availability management (plan approved 2026-11-30): S1 complete** (migration 0008 and schema verification, commit `ddb912b`); **S2 complete** (`6f70b2d`); **S3 complete** (psychologist availability page and Server Actions, `aae6d8f`); **S4 complete** (patient booking experience, `dfd7818` and `0cfc0de`). **S5 and S6 complete** (`4e33ab0`; gates in `TESTING_QA_STATUS.md`); QA-Foundation Q1-Q3 complete. **Enquiry stage 1 (database foundation) implemented; awaiting owner review before stage 2.** QA-Foundation Q4-Q6 remain. Plan: `M14_AVAILABILITY_PLAN.md`. Authentication milestone is closed for local development; its remaining items are hosted-only (see Blockers).
 
 ## Upcoming (priority order, all zero-cost)
 1. **M14 – Practice availability management:** UI for hours, breaks and exceptions (today they are only seeded) with server-side authorization and tests.
