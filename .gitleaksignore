@@ -1,0 +1,3 @@
+# SHA-256 digests of committed migration files (public, not secrets) flagged as generic-api-key.
+315fbce0cc11fb08b515c30c1db61869e5e39651:src/lib/enquiry/migration-hashes.json:generic-api-key:14
+315fbce0cc11fb08b515c30c1db61869e5e39651:src/lib/enquiry/migration-hashes.json:generic-api-key:15
