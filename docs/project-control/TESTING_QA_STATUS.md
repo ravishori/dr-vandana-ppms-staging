@@ -66,6 +66,11 @@ Reports exist only as console output or temporary logs unless a path is shown; t
 | 2026-11-30 | `a113628` | local Windows, disposable PostgreSQL 18.6 (`ppms_local_cond`, dropped afterwards) | `npm run test:pg` with parsed counts: availability-admin 7, booking 1, lifecycle 3, enquiry schema 13, identity schema 1, dispatcher 1 | 26 | 0 | 0 | scratchpad log (temporary) |
 | 2026-11-30 | `c5f016f` | GitHub Actions, Node 22 on Linux, PostgreSQL 16.16 service | CI run 46372893616: verify job (`npm test` 901/901, lint, typecheck, docs:validate, qa:validate, build, test:network) and `npm run test:pg` (26/26, 0 skipped): success | 901 | 0 | 0 | https://github.com/ravishori/dr-vandana-ppms-staging/actions/runs/46372893616 |
 
+| 2026-11-30 | `2d334e3` | local Windows, Node 24.15, PGlite; disposable PostgreSQL 18.6 | S2-A gates: default `npm test` (bounded concurrency 3), `TEST_CONCURRENCY=4`, `npm run test:serial`: all exit 0 | 918 | 0 | 0 | scratchpad logs (temporary) |
+| 2026-11-30 | `2d334e3` | same | `npm run test:pg` with parsed counts: availability-admin 7, booking 1, lifecycle 3, audit-history 8, enquiry schema 13, identity schema 1, dispatcher 1 | 34 | 0 | 0 | scratchpad log (temporary) |
+| 2026-11-30 | `2d334e3` | GitHub Actions, Node 22, PostgreSQL 16.16 service | CI run 46385256664: unit tests 918/918, lint, typecheck, docs:validate, qa:validate, build, test:network, `test:pg` 34/34: success | 918 | 0 | 0 | https://github.com/ravishori/dr-vandana-ppms-staging/actions/runs/46385256664 |
+| 2026-11-30 | `65f5685` | GitHub Actions | CI run 46384351469: failed (a new test file placed a destructive statement before its guard call; the repository safeguard test caught it); fixed in `2d334e3` | 917 | 1 | 0 | https://github.com/ravishori/dr-vandana-ppms-staging/actions/runs/46384351469 |
+
 ## M14 S5 mutation checks (manual, on a temporary copy of the source, restored byte-identical afterwards)
 Lock removed from the configuration write: caught (4 failing tests). Stale-revision check removed: caught (1). Audit call removed: caught (1). Both duplicate-closure checks removed: caught (1, via the unique index path). Two mutants survived and are equivalent: swallowing an audit error (PostgreSQL aborts the transaction after any failed statement, so the change still rolls back) and removing only the second of two overlapping duplicate checks.
 
