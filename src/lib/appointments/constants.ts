@@ -115,6 +115,7 @@ export const OUTBOX_EVENT_KEYS = [
   "AppointmentRescheduleRequested",
   "AppointmentCompleted",
   "AppointmentNoShow",
+  "AppointmentReminder",
 ] as const;
 
 export type OutboxEventKey = (typeof OUTBOX_EVENT_KEYS)[number];

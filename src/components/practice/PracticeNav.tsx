@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/psychologist/practice/appointments", label: "Appointments" },
   { href: "/psychologist/practice/patients", label: "Patients" },
   { href: "/psychologist/practice/availability", label: "Availability" },
+  { href: "/psychologist/practice/notifications", label: "Messages" },
   { href: "/psychologist/practice/settings", label: "Settings" },
 ] as const;
 

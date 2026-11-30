@@ -53,6 +53,7 @@ export const WHATSAPP_TEMPLATE_KEYS = [
   "appointment_rescheduled",
   "appointment_completed",
   "appointment_no_show",
+  "appointment_reminder",
 ] as const;
 
 export type WhatsAppTemplateKey = (typeof WHATSAPP_TEMPLATE_KEYS)[number];
@@ -115,6 +116,7 @@ const PATIENT_OPERATIONAL_EVENTS: ReadonlySet<OutboxEventKey> = new Set([
   "AppointmentCancelled",
   "AppointmentRescheduleRequested",
   "AppointmentRescheduled",
+  "AppointmentReminder",
 ]);
 
 const PSYCHOLOGIST_EMAIL_EVENTS: ReadonlySet<OutboxEventKey> = new Set([
@@ -158,6 +160,10 @@ const EVENT_TEMPLATE_KEYS: Record<
   AppointmentNoShow: {
     patient: "appointment_no_show",
     psychologist: "appointment_no_show",
+  },
+  AppointmentReminder: {
+    patient: "appointment_reminder",
+    psychologist: "appointment_reminder",
   },
 };
 

@@ -8,6 +8,7 @@ import {
   type NotificationDispatcherDeps,
 } from "@/lib/notifications/dispatcher";
 import { resolveAppointmentEmailSender } from "@/lib/notifications/email-adapter";
+import { enqueueDueReminders } from "@/lib/notifications/reminders";
 import { createDisabledWhatsAppService } from "@/lib/notifications/whatsapp";
 
 export function createRuntimeNotificationDeps(
@@ -39,4 +40,13 @@ export async function processDueNotifications(
   ctx: IdentityContext,
 ): Promise<NotificationBatchStats> {
   return processNotificationBatch(createRuntimeNotificationDeps(ctx));
+}
+
+/** One scheduler tick: plan reminders that have come due, then deliver everything that is due. Safe to run repeatedly and concurrently. */
+export async function runNotificationCycle(
+  ctx: IdentityContext,
+): Promise<{ reminders: { considered: number; planned: number }; delivery: NotificationBatchStats }> {
+  const reminders = await enqueueDueReminders(ctx);
+  const delivery = await processDueNotifications(ctx);
+  return { reminders, delivery };
 }

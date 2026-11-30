@@ -10,6 +10,7 @@ import {
 } from "@/lib/appointments/schema";
 import type { OutboxEventKey } from "@/lib/appointments/constants";
 import { PRACTICE_TIMEZONE } from "@/lib/appointments/constants";
+import { practiceContact } from "@/data/contact";
 import { appendAuditLog } from "@/lib/identity/audit";
 import type { IdentityContext } from "@/lib/identity/context";
 import { generateUuid } from "@/lib/identity/crypto";
@@ -314,7 +315,10 @@ async function processClaimedDelivery(
       durationMs: 0,
     });
   }
-  const skip = await classifySkip(deps, delivery, context);
+  const skip = await classifySkip(deps, delivery, context, {
+    eventKey: outbox.eventKey as OutboxEventKey,
+    payload: outbox.payloadNonSensitive,
+  });
   if (skip) {
     return finalizeDelivery(deps, delivery, claimedLockedAt, {
       result: "SKIPPED",
@@ -438,6 +442,7 @@ type DeliveryRow = typeof appointmentNotificationDeliveries.$inferSelect;
 
 type LoadedContext = {
   appointmentPublicId: string;
+  status: string;
   startsAt: Date;
   proposedStartsAt: Date | null;
   timezone: string;
@@ -460,6 +465,7 @@ async function loadDeliveryContext(
   const [row] = await db
     .select({
       appointmentPublicId: appointments.publicId,
+      status: appointments.status,
       startsAt: appointments.startsAt,
       proposedStartsAt: appointments.proposedStartsAt,
       timezone: appointments.timezone,
@@ -490,6 +496,7 @@ async function loadDeliveryContext(
   }
   return {
     appointmentPublicId: row.appointmentPublicId,
+    status: row.status,
     startsAt: row.startsAt,
     proposedStartsAt: row.proposedStartsAt,
     timezone: row.timezone || PRACTICE_TIMEZONE,
@@ -506,11 +513,45 @@ async function loadDeliveryContext(
   };
 }
 
+/**
+ * A message describes a state of the appointment. If the appointment has moved on since the event was recorded, the message
+ * would now be wrong or misleading, so it is skipped instead of sent: a "confirmed" email only for an appointment that is
+ * still confirmed (so an unconfirmed request can never produce a confirmation), a "cancelled" email only for a cancelled
+ * one, a reminder only for a confirmed appointment that still starts at the time the reminder was planned for.
+ */
+const REQUIRED_STATUS_FOR_EVENT: Partial<Record<OutboxEventKey, readonly string[]>> = {
+  AppointmentConfirmed: ["CONFIRMED"],
+  AppointmentRescheduled: ["CONFIRMED"],
+  AppointmentCancelled: ["CANCELLED"],
+  AppointmentRejected: ["REJECTED"],
+  AppointmentReminder: ["CONFIRMED"],
+};
+
+export function isEventStillCurrent(
+  eventKey: OutboxEventKey,
+  context: { status: string; startsAt: Date },
+  payload: Record<string, unknown> | null,
+  now: Date,
+): boolean {
+  const allowed = REQUIRED_STATUS_FOR_EVENT[eventKey];
+  if (allowed && !allowed.includes(context.status)) return false;
+  if (eventKey === "AppointmentReminder") {
+    if (context.startsAt.getTime() <= now.getTime()) return false;
+    const planned = typeof payload?.startsAt === "string" ? payload.startsAt : null;
+    if (planned && new Date(planned).getTime() !== context.startsAt.getTime()) return false;
+  }
+  return true;
+}
+
 async function classifySkip(
   deps: NotificationDispatcherDeps,
   delivery: DeliveryRow,
   context: LoadedContext,
+  event: { eventKey: OutboxEventKey; payload: Record<string, unknown> | null },
 ): Promise<NotificationErrorCode | null> {
+  if (!isEventStillCurrent(event.eventKey, context, event.payload, deps.now())) {
+    return "POLICY_SKIPPED";
+  }
   if (delivery.channel === "EMAIL") {
     const verified =
       delivery.recipientRole === "PATIENT"
@@ -558,6 +599,9 @@ function buildTemplateVariables(
     timezone: zone,
     appointmentPublicId: context.appointmentPublicId,
     practiceName: defaultPracticeName(),
+    practicePhone: practiceContact.whatsappDisplay,
+    practiceEmail: practiceContact.email,
+    practiceAddress: practiceContact.addressLines.join(", "),
     proposedDate: context.proposedStartsAt
       ? formatPracticeDate(context.proposedStartsAt, zone)
       : undefined,
