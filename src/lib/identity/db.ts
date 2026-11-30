@@ -70,6 +70,7 @@ export const MIGRATION_MANIFEST: readonly { file: string; owner: MigrationOwner 
   { file: "0007_must_change_password.sql", owner: "identity" },
   { file: "0008_availability_constraints.sql", owner: "appointments" },
   { file: "0009_enquiry_core.sql", owner: "enquiry" },
+  { file: "0010_audit_integrity_confirmation_history.sql", owner: "enquiry" },
 ];
 
 export const DEFAULT_RUNNER_OWNERS: readonly MigrationOwner[] = ["identity", "appointments"];

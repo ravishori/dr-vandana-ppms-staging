@@ -17,7 +17,7 @@ import {
  * (the redaction function SECURITY DEFINER with a fixed search_path); PUBLIC holds no TRUNCATE privilege on the tables
  * and no EXECUTE privilege on the redaction function.
  */
-export const ENQUIRY_TABLES = ["enquiries", "appointment_requests", "enquiry_activities", "data_key_registry"] as const;
+export const ENQUIRY_TABLES = ["enquiries", "appointment_requests", "enquiry_activities", "data_key_registry", "appointment_request_confirmations"] as const;
 
 export const ENQUIRY_CONSTRAINTS = [
   "data_key_registry_purpose_check",
@@ -95,6 +95,20 @@ export const ENQUIRY_CONSTRAINTS = [
   "enquiry_activities_key_version_match_check",
   "enquiry_activities_status_change_check",
   "enquiry_activities_status_label_check",
+  "audit_logs_identity_source_check",
+  "audit_logs_correlation_id_check",
+  "audit_logs_db_role_check",
+  "audit_logs_metadata_safe_check",
+  "appointment_request_confirmations_event_check",
+  "appointment_request_confirmations_sequence_check",
+  "appointment_request_confirmations_from_status_check",
+  "appointment_request_confirmations_to_status_check",
+  "appointment_request_confirmations_source_check",
+  "appointment_request_confirmations_db_role_check",
+  "appointment_request_confirmations_confirmed_at_check",
+  "appointment_request_confirmations_prior_check",
+  "appointment_request_confirmations_time_snapshot_check",
+  "appointment_request_confirmations_correlation_check",
 ] as const;
 
 export const ENQUIRY_INDEXES = [
@@ -102,9 +116,10 @@ export const ENQUIRY_INDEXES = [
   "enquiries_idempotency_hash_uidx",
   "appointment_requests_public_id_uidx",
   "appointment_requests_idempotency_hash_uidx",
+  "appointment_request_confirmations_request_seq_uidx",
 ] as const;
 
-type TriggerSpec = { name: string; table: string; events: string[]; level: "row" | "statement"; fn: string };
+type TriggerSpec = { name: string; table: string; events: string[]; level: "row" | "statement"; fn: string; timing?: "before" | "after" };
 
 export const ENQUIRY_TRIGGERS: readonly TriggerSpec[] = [
   { name: "enquiries_guard", table: "enquiries", events: ["insert", "update"], level: "row", fn: "enquiry_record_guard" },
@@ -115,6 +130,15 @@ export const ENQUIRY_TRIGGERS: readonly TriggerSpec[] = [
   { name: "enquiry_activities_no_truncate", table: "enquiry_activities", events: ["truncate"], level: "statement", fn: "enquiry_forbid_truncate" },
   { name: "enquiries_no_truncate", table: "enquiries", events: ["truncate"], level: "statement", fn: "enquiry_forbid_truncate" },
   { name: "appointment_requests_no_truncate", table: "appointment_requests", events: ["truncate"], level: "statement", fn: "enquiry_forbid_truncate" },
+  // S2-A (migration 0010)
+  { name: "audit_logs_integrity_insert", table: "audit_logs", events: ["insert"], level: "row", fn: "audit_logs_integrity_insert" },
+  { name: "audit_logs_no_update", table: "audit_logs", events: ["update", "delete"], level: "row", fn: "audit_logs_immutable" },
+  { name: "audit_logs_no_truncate", table: "audit_logs", events: ["truncate"], level: "statement", fn: "enquiry_forbid_truncate" },
+  { name: "appointment_request_confirmations_insert_guard", table: "appointment_request_confirmations", events: ["insert"], level: "row", fn: "appointment_request_confirmations_insert_guard" },
+  { name: "appointment_request_confirmations_no_update", table: "appointment_request_confirmations", events: ["update", "delete"], level: "row", fn: "appointment_request_confirmations_immutable" },
+  { name: "appointment_request_confirmations_no_truncate", table: "appointment_request_confirmations", events: ["truncate"], level: "statement", fn: "enquiry_forbid_truncate" },
+  { name: "appointment_requests_confirmation_evidence_guard", table: "appointment_requests", events: ["update"], level: "row", fn: "appointment_requests_confirmation_evidence_guard" },
+  { name: "appointment_requests_confirmation_history", table: "appointment_requests", events: ["insert", "update"], level: "row", fn: "appointment_requests_confirmation_history", timing: "after" },
 ];
 
 export const ENQUIRY_FUNCTIONS = [
@@ -126,6 +150,14 @@ export const ENQUIRY_FUNCTIONS = [
   { name: "enquiry_activities_immutable", securityDefiner: false },
   { name: "enquiry_forbid_truncate", securityDefiner: false },
   { name: "enquiry_activity_redact_note", securityDefiner: true },
+  // S2-A (migration 0010)
+  { name: "audit_metadata_is_safe", securityDefiner: false },
+  { name: "audit_logs_integrity_insert", securityDefiner: false },
+  { name: "audit_logs_immutable", securityDefiner: false },
+  { name: "appointment_request_confirmations_insert_guard", securityDefiner: false },
+  { name: "appointment_request_confirmations_immutable", securityDefiner: false },
+  { name: "appointment_requests_confirmation_evidence_guard", securityDefiner: false },
+  { name: "appointment_requests_confirmation_history", securityDefiner: true },
 ] as const;
 
 const TRIGGER_CATALOG_SQL =
@@ -133,9 +165,9 @@ const TRIGGER_CATALOG_SQL =
 const FUNCTION_CATALOG_SQL =
   "SELECT p.proname AS name, p.prosecdef AS secdef, coalesce(p.proconfig::text, '') AS config, pg_get_userbyid(p.proowner) AS owner FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'";
 const TABLE_OWNER_SQL =
-  "SELECT c.relname AS name, pg_get_userbyid(c.relowner) AS owner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN ('enquiries', 'appointment_requests', 'enquiry_activities', 'data_key_registry')";
+  "SELECT c.relname AS name, pg_get_userbyid(c.relowner) AS owner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN ('enquiries', 'appointment_requests', 'enquiry_activities', 'data_key_registry', 'appointment_request_confirmations', 'audit_logs')";
 const COLUMN_CATALOG_SQL =
-  "SELECT table_name AS tbl, column_name AS col, is_nullable AS nullable, column_default AS dflt FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('enquiries', 'appointment_requests', 'enquiry_activities')";
+  "SELECT table_name AS tbl, column_name AS col, is_nullable AS nullable, column_default AS dflt FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('enquiries', 'appointment_requests', 'enquiry_activities', 'audit_logs')";
 
 /** Columns that only the corrected 0009 has; a database with the earlier Stage 1 version fails these checks. */
 export const ENQUIRY_REQUIRED_COLUMNS = [
@@ -145,9 +177,14 @@ export const ENQUIRY_REQUIRED_COLUMNS = [
   ["appointment_requests", "request_fingerprint"],
   ["enquiry_activities", "key_version"],
   ["enquiry_activities", "redacted_at"],
+  ["audit_logs", "actor_identity_source"],
+  ["audit_logs", "actor_db_role"],
+  ["audit_logs", "correlation_id"],
 ] as const;
 const TRUNCATE_PRIVILEGE_SQL =
-  "SELECT c.relname AS name, has_table_privilege('public', c.oid, 'TRUNCATE') AS allowed FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN ('enquiries', 'appointment_requests', 'enquiry_activities', 'data_key_registry')";
+  "SELECT c.relname AS name, has_table_privilege('public', c.oid, 'TRUNCATE') AS allowed FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN ('enquiries', 'appointment_requests', 'enquiry_activities', 'data_key_registry', 'appointment_request_confirmations')";
+const AUDIT_PRIVILEGE_SQL =
+  "SELECT has_table_privilege('public', 'audit_logs', 'UPDATE') AS audit_update, has_table_privilege('public', 'audit_logs', 'DELETE') AS audit_delete, has_table_privilege('public', 'audit_logs', 'TRUNCATE') AS audit_truncate, has_table_privilege('public', 'appointment_request_confirmations', 'SELECT') AS history_select, has_table_privilege('public', 'appointment_request_confirmations', 'INSERT') AS history_insert, has_table_privilege('public', 'appointment_request_confirmations', 'UPDATE') AS history_update, has_table_privilege('public', 'appointment_request_confirmations', 'DELETE') AS history_delete";
 const REDACT_PRIVILEGE_SQL =
   "SELECT has_function_privilege('public', 'enquiry_activity_redact_note(uuid, uuid)', 'EXECUTE') AS allowed";
 const HELPER_PRIVILEGE_SQL =
@@ -163,7 +200,7 @@ export function evaluateTriggerDefinition(spec: TriggerSpec, row: { enabled?: un
   const definitionOk =
     match !== null &&
     match[1] === spec.name &&
-    match[2] === "before" &&
+    match[2] === (spec.timing ?? "before") &&
     events.join(",") === [...spec.events].sort().join(",") &&
     match[4].replace(/^public\./, "") === spec.table &&
     match[5] === spec.level &&
@@ -218,6 +255,7 @@ export async function verifyEnquirySchema(query: SchemaQueryFn): Promise<SchemaV
   const redactRows = await safe(query, REDACT_PRIVILEGE_SQL);
   const helperRows = await safe(query, HELPER_PRIVILEGE_SQL);
   const owners = (await safe(query, TABLE_OWNER_SQL)) ?? [];
+  const auditPrivileges = await safe(query, AUDIT_PRIVILEGE_SQL);
   const columns = (await safe(query, COLUMN_CATALOG_SQL)) ?? [];
   const activitiesOwner = owners.find((row) => row.name === "enquiry_activities")?.owner;
   const redactFunction = functions.find((row) => row.name === "enquiry_activity_redact_note");
@@ -247,7 +285,7 @@ export async function verifyEnquirySchema(query: SchemaQueryFn): Promise<SchemaV
     {
       name: "owner:redaction-function-matches-table-owner",
       status:
-        typeof activitiesOwner === "string" && redactFunction !== undefined && redactFunction.owner === activitiesOwner && owners.every((row) => row.owner === activitiesOwner)
+        typeof activitiesOwner === "string" && redactFunction !== undefined && redactFunction.owner === activitiesOwner && owners.filter((row) => (ENQUIRY_TABLES as readonly string[]).includes(String(row.name))).every((row) => row.owner === activitiesOwner)
           ? "PASS"
           : "FAIL",
     },
@@ -263,6 +301,13 @@ export async function verifyEnquirySchema(query: SchemaQueryFn): Promise<SchemaV
         status: row !== undefined && row.dflt === null && row.nullable === "NO" ? "PASS" : "FAIL",
       };
     }),
+    {
+      name: "privilege:public-cannot-alter-audit-or-history",
+      status:
+        auditPrivileges !== null && auditPrivileges.length === 1 && Object.values(auditPrivileges[0]).every((value) => value === false)
+          ? "PASS"
+          : "FAIL",
+    },
     {
       name: "privilege:public-cannot-execute-guard-helper",
       status: helperRows !== null && helperRows.length === 1 && helperRows[0].allowed === false ? "PASS" : "FAIL",
@@ -289,6 +334,9 @@ const ALLOWED_PRIVILEGES: Record<string, readonly string[]> = {
   appointment_requests: ["SELECT", "INSERT", "UPDATE"],
   enquiry_activities: ["SELECT", "INSERT"],
   data_key_registry: ["SELECT", "INSERT", "UPDATE"],
+  // S2-A: audit rows are append-only (no UPDATE), history is written only by its trigger (the runtime role only reads it)
+  audit_logs: ["SELECT", "INSERT"],
+  appointment_request_confirmations: ["SELECT"],
 };
 const ALL_PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"] as const;
 

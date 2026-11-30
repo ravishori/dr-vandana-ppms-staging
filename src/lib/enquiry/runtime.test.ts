@@ -122,7 +122,7 @@ describe("enquiry runtime gate: enabled storage requires its schema (S1-04)", ()
 
     // missing migration 0009 entirely
     resetEnquiryRuntimeForTests();
-    await client.exec(readFileSync("drizzle/0009_enquiry_core.down.sql", "utf8"));
+    await client.exec("ALTER TABLE enquiries RENAME TO enquiries_missing");
     const missing = await openEnquiryStorage({ query, env: good() }).catch((e) => e);
     assert.equal(missing.code, "schema_not_ready");
     assert.ok(missing.failedChecks.includes("table:enquiries"));

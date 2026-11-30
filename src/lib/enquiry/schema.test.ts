@@ -16,6 +16,8 @@ import {
   withEmail,
   type Row,
 } from "@/lib/enquiry/test-support";
+import { PGlite } from "@electric-sql/pglite";
+import { applyIdentityMigrationSql } from "@/lib/identity/db";
 import { createPsychologistPersona, createQaWorld, type QaWorld } from "@/lib/testing/factories";
 
 type Client = { query: (text: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>; exec: (sql: string) => Promise<unknown> };
@@ -187,7 +189,7 @@ describe("migration 0009 database constraints and guards (PGlite, synthetic data
     assert.equal((await client.query("SELECT status FROM appointment_requests WHERE id = $1", [pending.id])).rows[0].status, "CLOSED");
 
     // changing the recorded confirmer of a closed request to an unauthorised user is refused too
-    await refused(client.query("UPDATE appointment_requests SET confirmed_by_user_id = $1 WHERE id = $2", [w.staff.userId, pending.id]), AUTH);
+    await refused(client.query("UPDATE appointment_requests SET confirmed_by_user_id = $1 WHERE id = $2", [w.staff.userId, pending.id]), /confirmation evidence changes only as part of a confirmation/);
 
     // but changing the confirmer (or the confirmation time) is authorised again
     const second = validRequestRow(ring, { status: "CONFIRMED", confirmed_at: T1, confirmed_by_user_id: w.administrator.userId });
@@ -296,12 +298,14 @@ describe("migration 0009 database constraints and guards (PGlite, synthetic data
     await setReq("status = 'UNDER_REVIEW', status_changed_at = $1, updated_at = $1", [T1]);
     await setReq("status = 'AVAILABILITY_DISCUSSION', status_changed_at = $1, updated_at = $1", [T1]);
     await setReq("status = 'CONFIRMED', confirmed_at = $1, confirmed_by_user_id = $2, status_changed_at = $1, updated_at = $1", [T1, w.psychologistUserId]);
+    // rescheduling and cancelling need the acting user (S2-A); the transition rules themselves are what this test exercises
+    await client.exec(`SELECT set_config('ppms.actor_user_id', '${w.administrator.userId}', false)`);
     await refused(setReq("status = 'REQUEST_RECEIVED', status_changed_at = $1", [T2]), /invalid request status change/);
     await refused(setReq("status = 'UNDER_REVIEW', status_changed_at = $1", [T2]), /invalid request status change/);
     await setReq("status = 'RESCHEDULED', status_changed_at = $1, updated_at = $1", [T2]);
     // RESCHEDULED -> AVAILABILITY_DISCUSSION stays blocked (owner decision): keeping the confirmation violates a CHECK, clearing it would erase history
     await refused(setReq("status = 'AVAILABILITY_DISCUSSION', status_changed_at = $1", ["2026-11-30T11:30:00+00:00"]), /invalid request status change/);
-    await refused(setReq("status = 'AVAILABILITY_DISCUSSION', status_changed_at = $1, confirmed_at = NULL, confirmed_by_user_id = NULL", ["2026-11-30T11:30:00+00:00"]), /invalid request status change/);
+    await refused(setReq("status = 'AVAILABILITY_DISCUSSION', status_changed_at = $1, confirmed_at = NULL, confirmed_by_user_id = NULL", ["2026-11-30T11:30:00+00:00"]), /confirmation evidence cannot be removed|invalid request status change/);
     await setReq("status = 'CANCELLED', status_changed_at = $1, updated_at = $1", [T2]);
     await refused(setReq("status = 'CONFIRMED', status_changed_at = $1", ["2026-11-30T12:00:00+00:00"]), /invalid request status change/);
     await refused(
@@ -417,35 +421,54 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
     return (await client.query(query)).rows.map((r) => String(r.n));
   };
 
-  it("[TC-ENQ-054] creates exactly four tables, is idempotent on re-run, rolls back to the prior schema (tables, triggers, functions) and re-applies", async () => {
-    world = await createQaWorld();
-    const client = (world.ctx.db as unknown as { $client: Client }).$client;
-    const fresh = ["appointment_requests", "data_key_registry", "enquiries", "enquiry_activities"];
-    const tables = await names(client, "tables");
-    const triggers = await names(client, "triggers");
-    const functions = await names(client, "functions");
-    for (const table of fresh) assert.ok(tables.includes(table), table);
+  it("[TC-ENQ-054] creates the enquiry tables (0009) and the audit and history objects (0010), is idempotent, rolls back in order to the prior schema and re-applies", async () => {
+    const db = new PGlite(); // bare database: no seeded audit rows, so the guarded 0010 down file may run
+    try {
+      await applyIdentityMigrationSql((sql) => db.exec(sql));
+      const client = db as unknown as Client;
+      const columnsOfAudit = async () => (await client.query("SELECT column_name AS n FROM information_schema.columns WHERE table_name = 'audit_logs' ORDER BY 1")).rows.map((r) => String(r.n));
+      const freshTables = ["appointment_requests", "appointment_request_confirmations", "data_key_registry", "enquiries", "enquiry_activities"];
+      const tables = await names(client, "tables");
+      const triggers = await names(client, "triggers");
+      const functions = await names(client, "functions");
+      const auditColumns = await columnsOfAudit();
+      for (const table of freshTables) assert.ok(tables.includes(table), table);
 
-    await client.exec(migration("0009_enquiry_core.sql")); // idempotent re-run on the same schema
-    assert.deepEqual(await names(client, "tables"), tables);
-    assert.deepEqual(await names(client, "triggers"), triggers);
-    assert.deepEqual(await names(client, "functions"), functions);
+      await client.exec(migration("0009_enquiry_core.sql")); // idempotent re-runs on the same schema
+      await client.exec(migration("0010_audit_integrity_confirmation_history.sql"));
+      assert.deepEqual(await names(client, "tables"), tables);
+      assert.deepEqual(await names(client, "triggers"), triggers);
+      assert.deepEqual(await names(client, "functions"), functions);
+      assert.deepEqual(await columnsOfAudit(), auditColumns);
 
-    await client.exec(migration("0009_enquiry_core.down.sql"));
-    const afterDown = await names(client, "tables");
-    assert.deepEqual(afterDown, tables.filter((t) => !fresh.includes(t)), "only 0009 objects are removed");
-    assert.ok(!(await names(client, "triggers")).some((t) => /^enquir|^appointment_requests_/.test(t)));
-    assert.ok(!(await names(client, "functions")).some((f) => /^enquiry_|^appointment_requests_confirmation_guard/.test(f)));
-    for (const existing of ["users", "appointments", "appointment_history", "availability_exceptions", "audit_logs"]) {
-      assert.ok(afterDown.includes(existing), `${existing} untouched by rollback`);
+      // 0010 comes off first
+      await client.exec(migration("0010_audit_integrity_confirmation_history.down.sql"));
+      assert.deepEqual(await names(client, "tables"), tables.filter((t) => t !== "appointment_request_confirmations"));
+      assert.ok(!(await names(client, "triggers")).some((t) => /^audit_logs_|^appointment_request_confirmations_|confirmation_evidence_guard|confirmation_history/.test(t)));
+      assert.ok(!(await names(client, "functions")).some((f) => /^audit_|^appointment_request_confirmations_|evidence_guard|confirmation_history/.test(f)));
+      assert.ok(!(await columnsOfAudit()).some((c) => ["actor_identity_source", "actor_db_role", "correlation_id"].includes(c)));
+      await client.exec(migration("0010_audit_integrity_confirmation_history.down.sql")); // idempotent down
+
+      await client.exec(migration("0009_enquiry_core.down.sql"));
+      const afterDown = await names(client, "tables");
+      assert.deepEqual(afterDown, tables.filter((t) => !freshTables.includes(t)), "only 0009 and 0010 objects are removed");
+      assert.ok(!(await names(client, "triggers")).some((t) => /^enquir|^appointment_requests_/.test(t)));
+      assert.ok(!(await names(client, "functions")).some((f) => /^enquiry_|^appointment_requests_confirmation_guard/.test(f)));
+      for (const existing of ["users", "appointments", "appointment_history", "availability_exceptions", "audit_logs"]) {
+        assert.ok(afterDown.includes(existing), `${existing} untouched by rollback`);
+      }
+      assert.ok((await names(client, "triggers")).includes("appointment_history_no_update"), "existing trigger untouched");
+      await client.exec(migration("0009_enquiry_core.down.sql")); // idempotent down
+
+      await client.exec(migration("0009_enquiry_core.sql"));
+      await client.exec(migration("0010_audit_integrity_confirmation_history.sql"));
+      assert.deepEqual(await names(client, "tables"), tables, "re-applied schema equals the original");
+      assert.deepEqual(await names(client, "triggers"), triggers);
+      assert.deepEqual(await names(client, "functions"), functions);
+      assert.deepEqual(await columnsOfAudit(), auditColumns);
+    } finally {
+      await db.close();
     }
-    assert.ok((await names(client, "triggers")).includes("appointment_history_no_update"), "existing trigger untouched");
-
-    await client.exec(migration("0009_enquiry_core.down.sql")); // idempotent down
-    await client.exec(migration("0009_enquiry_core.sql"));
-    assert.deepEqual(await names(client, "tables"), tables, "re-applied schema equals the original");
-    assert.deepEqual(await names(client, "triggers"), triggers);
-    assert.deepEqual(await names(client, "functions"), functions);
   });
 
   it("[TC-ENQ-057] migrations 0001-0008 are unchanged and 0009 is pinned (content hashes); 0010 does not exist yet", () => {
@@ -454,8 +477,9 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
       const text = readFileSync(join(process.cwd(), "drizzle", file), "utf8").replace(/\r\n/g, "\n");
       assert.equal(createHash("sha256").update(text).digest("hex"), hash, `${file} changed`);
     }
-    assert.equal(Object.keys(expected).length, 18, "nine migrations and their down files");
+    assert.equal(Object.keys(expected).length, 20, "ten migrations and their down files");
     assert.ok("0009_enquiry_core.sql" in expected && "0009_enquiry_core.down.sql" in expected);
+    assert.ok("0010_audit_integrity_confirmation_history.sql" in expected && "0010_audit_integrity_confirmation_history.down.sql" in expected);
     assert.throws(() => readFileSync(join(process.cwd(), "drizzle", "0010_enquiry_outbox_and_retention.sql")));
   });
 });
@@ -487,7 +511,7 @@ describe("schema verification of migration 0009 (PGlite)", () => {
     assert.deepEqual(failing(await verify(client)), []);
     await client.exec("DROP INDEX enquiries_idempotency_hash_uidx");
     assert.ok(failing(await verify(client)).includes("index:enquiries_idempotency_hash_uidx"));
-    await client.exec(migration("0009_enquiry_core.down.sql"));
+    await client.exec("ALTER TABLE enquiries RENAME TO enquiries_missing");
     assert.ok(failing(await verify(client)).includes("table:enquiries"));
   });
 

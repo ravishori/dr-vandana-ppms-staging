@@ -93,7 +93,7 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
     assert.deepEqual(failing(await verifyEnquiry()), []);
     assert.deepEqual((await sql`SELECT conname FROM pg_constraint WHERE NOT convalidated`).map((r) => r.conname), []);
     const triggers = await sql`SELECT tgname, tgenabled FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'enquir%' OR tgname LIKE 'appointment_requests_%')`;
-    assert.equal(triggers.length, 8);
+    assert.equal(triggers.length, 10, "0009 and 0010 enquiry and confirmation triggers");
     assert.ok(triggers.every((t) => t.tgenabled === "O"));
   });
 
@@ -124,7 +124,7 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
     await set("whatsapp_enabled = true, updated_at = $1", [T2]);
     await set("archived_at = $1, updated_at = $1", [T2]);
     await set("status = 'CLOSED', closed_at = $1, status_changed_at = $1, updated_at = $1", [T2]);
-    await refused(set("confirmed_by_user_id = $1", [people.staff]), AUTH);
+    await refused(set("confirmed_by_user_id = $1", [people.staff]), /confirmation evidence changes only as part of a confirmation/);
     await sql`UPDATE users SET status = 'ACTIVE' WHERE id = ${people.psychologist}`;
   });
 
@@ -296,22 +296,42 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
     assert.deepEqual(failing(await verifyEnquiry()), []);
   });
 
-  it("rolls back to the previous schema, leaves existing tables and data intact, and re-applies identically", async () => {
+  it("rolls back in order (0010 then 0009) to the previous schema, leaves existing tables and data intact, and re-applies identically", async () => {
+    // the database now holds audit rows written after 0010, so the guarded down file must refuse here
+    await assert.rejects(sql.unsafe(migration("0010_audit_integrity_confirmation_history.down.sql")), /refusing to drop/);
+    // rebuild a clean schema (users and roles only, no audit rows) on which the rollback is allowed
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await applyIdentityMigrationSql((statement) => sql.unsafe(statement));
+    await seedIdentityCatalog(drizzle(sql, { schema: practiceSchema }) as unknown as IdentityDb, new Date());
+    for (const role of [APP_ROLE, ATTACKER_ROLE, RETENTION_ROLE, OVERPRIV_ROLE, OTHER_OWNER_ROLE]) await sql.unsafe(`DROP OWNED BY ${role}`).catch(() => undefined);
+    for (const role of TEST_ROLES) await sql.unsafe(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
+    await seedUsers();
+
     const before = await tables();
-    const fresh = ["appointment_requests", "data_key_registry", "enquiries", "enquiry_activities"];
+    const fresh = ["appointment_requests", "appointment_request_confirmations", "data_key_registry", "enquiries", "enquiry_activities"];
     for (const table of fresh) assert.ok(before.includes(table));
     const functions = async () =>
       (await sql`SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' ORDER BY 1`).map((r) => r.proname as string);
+    const triggersNow = async () => (await sql`SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1`).map((r) => r.tgname as string);
     const functionsBefore = await functions();
+    const triggersBefore = await triggersNow();
+
+    await sql.unsafe(migration("0010_audit_integrity_confirmation_history.down.sql"));
+    assert.ok(!(await tables()).includes("appointment_request_confirmations"));
+    assert.ok(!(await triggersNow()).some((name) => /^audit_logs_/.test(name)));
     await sql.unsafe(migration("0009_enquiry_core.down.sql"));
     const after = await tables();
     assert.deepEqual(after, before.filter((t) => !fresh.includes(t)));
     assert.equal(Number((await sql`SELECT count(*)::int AS n FROM users`)[0].n), 4, "existing data untouched by the rollback");
     assert.deepEqual(failing(await verifyBase()), [], "the pre-0009 schema still verifies");
-    assert.ok(!(await functions()).some((name) => /^enquiry_|^appointment_requests_confirmation_guard$/.test(name)));
+    assert.ok(!(await functions()).some((name) => /^enquiry_|^appointment_requests_confirmation_|^audit_/.test(name)));
+
     await sql.unsafe(migration("0009_enquiry_core.sql"));
+    await sql.unsafe(migration("0010_audit_integrity_confirmation_history.sql"));
     assert.deepEqual(await tables(), before);
-    await sql.unsafe(migration("0009_enquiry_core.sql")); // idempotent re-run
+    assert.deepEqual(await triggersNow(), triggersBefore);
+    await sql.unsafe(migration("0009_enquiry_core.sql")); // idempotent re-runs
+    await sql.unsafe(migration("0010_audit_integrity_confirmation_history.sql"));
     assert.deepEqual(await functions(), functionsBefore);
     assert.deepEqual(failing(await verifyEnquiry()), []);
   });
