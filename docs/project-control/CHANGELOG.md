@@ -3,6 +3,7 @@
 Chronological, newest first. Dates are commit dates (IST). Hashes are on `integration/ppms-phase1`.
 
 ## 2026-11-30
+- Docs: enquiry/appointment-request/client-intake assessment updated with the owner decisions (DEC-014) and the detailed technical design for Modules A and B (architecture, entities and migrations 0009-0010, encryption and key management, role matrix, retention structure, notification workflow, threat model, acceptance criteria, production promotion strategy, incident response); features ENQ-001..007 registered as `NOT_STARTED`. Design only: no code, migration, dependency or production change.
 - `0cfc0de` / `dfd7818` M14 S4: patient booking experience (server-computed booking view, not-configured and empty states, date limits, next-available days, IST notice, accessible time list, fresh idempotency key after a refusal, double-submit guard, separate browse rate limit); 17 tests plus 14 browser/keyboard/accessibility checks; a regression in the patient-action session safeguard caught by the existing test and fixed in code.
 - `a4d93a2` Safety: fail-closed disposable-database guard for every destructive PostgreSQL test (7 tests; verified live with refused targets and a canary table); first local run of the four PostgreSQL concurrency test files (6 passed).
 - Docs: DEC-013 (QA-Foundation decisions), QA-Foundation plan marked approved.

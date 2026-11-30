@@ -17,6 +17,9 @@ M12 zero-cost local architecture · M13 project-control documentation system (th
 5. **M18 – Hosting decision:** choose commercial-suitable hosting at a cost the owner approves; then the deferred hosted-staging verification.
 6. **Later (gated):** clinical features only after the Phase 2 gate and owner approval; WhatsApp out of scope.
 
+## Enquiry and appointment-request programme (design stage, owner decisions recorded as DEC-014)
+Design documents: `ENQUIRY_INTAKE_ASSESSMENT.md` and `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md`. Implementation is **not authorized** until the owner approves the design. Order fixed by the owner: M14 S5/S6, then QA-Foundation Q1-Q3, then this work; Q4/Q5 are needed before its acceptance gate. Module C is deferred behind the Phase 2 clinical gate. Production persistence also needs an approved privacy policy, retention schedule, legal review, mandatory MFA, encrypted backups with a tested restoration, and researched hosting options (none chosen or purchased).
+
 ## Technical debt
 - **Test-infrastructure risk (new):** running the whole suite in parallel occasionally kills one or more test workers with `Fatal process out of memory: Zone` or `PGlite failed to initialize properly` (seen in four runs on 2026-11-30; every affected file passes alone). It makes whole files disappear from the totals. To be fixed in QA-Foundation Q4 (cap test concurrency, make file-level failures loud).
 - Only PostgreSQL 18.6 locally; PG 16 compatibility is proven only by CI (not re-read).

@@ -14,19 +14,19 @@ Read `README.md` first. This page is a dashboard; evidence lives in the other do
 **PPMS authentication and appointments: working and verified on a local machine only.** Not staged, not deployed, not production ready. The public website is live and was not changed.
 Working tree note: `docs:audit` reports uncommitted entries when documents are being edited; commit before relying on this page.
 
-## Completion metrics (from `npm run docs:report`, 36 features, equal weight; regenerated 2026-11-30 at `aae6d8f`)
-Two separate scopes. Production-live website (WEB-001, WEB-002, APPT-001; 3 features, already deployed, lightly audited): fully implemented 0/3 because their security layer is NOT_AUDITED, verified locally 1/3, deployed 3/3. PPMS, undeployed (33 features, including the 7 M14 availability features): fully implemented 29/33 = 88%, verified locally 30/33 = 91%, verified on staging 0/33, production-ready 0/33, deployed 0/33. The layer table below mixes both scopes; read these two lines first.
+## Completion metrics (from `npm run docs:report`, 43 features, equal weight; regenerated 2026-11-30 after the 7 planned enquiry features ENQ-001..007 were added as `NOT_STARTED`, which lowers the percentages without any change in the implemented code)
+Two separate scopes. Production-live website (WEB-001, WEB-002, APPT-001; 3 features, already deployed, lightly audited): fully implemented 0/3 because their security layer is NOT_AUDITED, verified locally 1/3, deployed 3/3. PPMS, undeployed (40 features, including the 7 M14 availability features and the 7 planned enquiry features): fully implemented 29/40 = 73%, verified locally 30/40 = 75%, verified on staging 0/40, production-ready 0/40, deployed 0/40. The layer table below mixes both scopes; read these two lines first.
 Method: each feature row in `PROJECT_FEATURE_REGISTER.md` has a status per layer. *Implemented* = that layer is `IMPLEMENTED` or higher. *Verified local/staging* = the feature's TEST status is `TESTED_LOCAL`/`TESTED_STAGING` or higher.
 `N/A` layers are excluded; `NOT_AUDITED` counts as not done. No weighting, no estimates; these four measures are separate: development completion, testing completion, security verification and production readiness.
 
 | Layer | Implemented | Verified local | Verified staging |
 |---|---|---|---|
-| Frontend | 89% (25/28) | 82% (23/28) | 0% (0/28) |
-| Backend | 94% (34/36) | 86% (31/36) | 0% (0/36) |
-| Database | 80% (16/20) | 80% (16/20) | 0% (0/20) |
-| Security controls | 86% (31/36) | 83% (30/36) | 0% (0/36) |
-| Testing | 86% (31/36) | 86% (31/36) | 0% (0/36) |
-| Deployment | 8% (3/36) deployed – the three existing public-site features only | – | – |
+| Frontend | 71% (25/35) | 66% (23/35) | 0% (0/35) |
+| Backend | 79% (34/43) | 72% (31/43) | 0% (0/43) |
+| Database | 59% (16/27) | 59% (16/27) | 0% (0/27) |
+| Security controls | 72% (31/43) | 70% (30/43) | 0% (0/43) |
+| Testing | 72% (31/43) | 72% (31/43) | 0% (0/43) |
+| Deployment | 7% (3/43) deployed – the three existing public-site features only | – | – |
 | Documentation | IN_PROGRESS: control documents created 2026-11-29; the API and security pages are summaries from code reading, not generated | – | – |
 | Authentication (AUTH-001..012) | all 12 `IMPLEMENTED` and `TESTED_LOCAL` | | 0 of 12 on staging |
 | APIs and integrations | server actions `TESTED_LOCAL`; Gmail and Upstash code exists but real services never exercised | | |
@@ -54,6 +54,7 @@ M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 
 ## Immediate next actions
 1. Push the sprint commits to the private mirror (`staging` remote only).
 2. Owner review of the S4 result, then QA-Foundation Q1 (shared personas and factories).
+3. Owner review of `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md` (design only; implementation not authorized; planned features ENQ-001..007 are `NOT_STARTED`).
 3. Decide hosting before any hosted verification.
 
 ## Recent decisions

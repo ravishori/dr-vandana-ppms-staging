@@ -1,6 +1,21 @@
 # Enquiry, appointment-request and client-intake system (spec v1.0) – assessment and proposed architecture
 
-Status: **PROPOSED – awaiting owner review.** Baseline: `integration/ppms-phase1` at `447dc0e`. This document is read-only analysis: **no code, schema, dependency, deployment or production change was made.** Method: reading the enquiry, email, contact, privacy, identity and appointment code and data files, plus project-control documents.
+Status: **Owner decisions recorded 2026-11-30 (DEC-014); detailed design for Modules A and B is in `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md`; still design-only, no implementation authorized.** Baseline: `integration/ppms-phase1` at `447dc0e`. This document is read-only analysis: **no code, schema, dependency, deployment or production change was made.** Method: reading the enquiry, email, contact, privacy, identity and appointment code and data files, plus project-control documents.
+
+## 0. Owner decisions (recorded 2026-11-30, supersedes the questions in section 5)
+1. Build inside the existing PPMS application; DEC-010 stays; a separate, explicitly approved production-promotion strategy is prepared (design doc section 12).
+2. Hosting and infrastructure spending is deferred to the production-readiness phase; verified options and costs are researched and presented before any approval is requested.
+3. Administrator MFA is mandatory before any real enquiry information is stored.
+4. Module C (confidential client intake) is deferred to the separate Phase 2 clinical gate.
+5. Local development of Modules A and B on synthetic data only is approved. Production persistence needs an approved privacy policy, retention schedule and legal review.
+6. Tagline: "Heal Your Mind,Body & Soul". The existing verified full website address is retained.
+7. `/book-appointment` becomes the Appointment Request form; General Enquiry is a separate new form.
+8. STAFF permissions are limited to administrative enquiry and appointment-request handling; no clinical intake or confidential client records.
+9. No retention periods are invented; a proposed schedule structure is prepared for owner and legal review (design doc section 8).
+10. The patient self-booking portal stays separate and optional and is not integrated into the public enquiry workflow.
+11. Canonical practice email `Dr.VandanaPsychologist@gmail.com`. Administrator notifications contain minimal information and secure dashboard links, no sensitive client details (stricter than the specification: reference, kind, time and a login link only).
+12. M14 S5/S6 and QA-Foundation Q1-Q3 are completed before dependent implementation; dependencies verified (design doc section 1).
+Additional mandatory safeguards, all designed in the design document: key management and rotation (4), encrypted backup and restoration (9), strict free-text limits and sensitive-information warnings (6), incident response procedure (13), data lifecycle, archival and deletion (8).
 
 ## 1. What exists today (verified in the repository)
 
@@ -59,7 +74,7 @@ Status: **PROPOSED – awaiting owner review.** Baseline: `integration/ppms-phas
 | 7 | Production release (needs hosting, database, backups, legal sign-off; separate approval) | Release gates in spec section 10 |
 Everything until phase 7 is local, synthetic and zero cost.
 
-## 5. Decisions requested (with recommendation)
+## 5. Decisions requested (resolved: see section 0)
 1. Build it in the existing PPMS application, and confirm how it will later be promoted to the public website without breaking DEC-010 (recommended: separate approved promotion plan at phase 7).
 2. Revisit DEC-003 for the production phase: production hosting, database with tested backups and Upstash will probably need paid or verified-free resources; I will research and quote exact terms before any spend (recommended: decide only at phase 7).
 3. Require `PSYCHOLOGIST_MFA_MODE=required` for administrators before real enquiry data is stored (recommended: yes).
