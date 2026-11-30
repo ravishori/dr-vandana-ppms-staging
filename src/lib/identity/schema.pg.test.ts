@@ -12,9 +12,10 @@ import {
   REQUIRED_TRIGGERS,
   verifyPracticeSchema,
 } from "@/lib/identity/schema-verification";
+import { assertDestructiveTestTarget, resolveDestructiveTestTarget } from "@/lib/identity/destructive-test-guard";
 
-const url = process.env.APPOINTMENT_PG_URL;
-const enabled = Boolean(url && /^postgres(ql)?:\/\//.test(url));
+// Destructive tests run only against a validated disposable database (throws otherwise).
+const { url, enabled } = resolveDestructiveTestTarget();
 
 describe("phase 2H postgres schema integrity", { skip: !enabled }, () => {
   let sql: ReturnType<typeof postgres>;
@@ -24,6 +25,7 @@ describe("phase 2H postgres schema integrity", { skip: !enabled }, () => {
       return;
     }
     sql = postgres(url, { max: 1, prepare: false });
+    assertDestructiveTestTarget(url);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await applyIdentityMigrationSql((statement) => sql.unsafe(statement));
   });

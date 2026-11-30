@@ -40,9 +40,10 @@ import {
   type IdentityTestWorld,
 } from "@/lib/identity/test-harness";
 import type { AuthorizationPrincipal } from "@/lib/identity/authorization";
+import { assertDestructiveTestTarget, resolveDestructiveTestTarget } from "@/lib/identity/destructive-test-guard";
 
-const url = process.env.APPOINTMENT_PG_URL;
-const enabled = Boolean(url && /^postgres(ql)?:\/\//.test(url));
+// Destructive tests run only against a validated disposable database (throws otherwise).
+const { url, enabled } = resolveDestructiveTestTarget();
 
 function ist(day: number, hour: number, minute = 0) {
   return zonedCivilToUtc({
@@ -71,6 +72,7 @@ describe("phase 2D postgres lifecycle concurrency", { skip: !enabled }, () => {
       return;
     }
     admin = postgres(url, { max: 1, prepare: false });
+    assertDestructiveTestTarget(url);
     await admin.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await applyIdentityMigrationSql((statement) => admin.unsafe(statement));
     const db = drizzle(admin, { schema: practiceSchema }) as IdentityDb;

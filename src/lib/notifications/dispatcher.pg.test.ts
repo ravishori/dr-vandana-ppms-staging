@@ -36,9 +36,10 @@ import { claimDeliveries } from "@/lib/notifications/dispatcher";
 import { createRecordingEmailSender } from "@/lib/notifications/email-adapter";
 import { createTestWhatsAppService } from "@/lib/notifications/whatsapp";
 import { processNotificationBatch } from "@/lib/notifications/dispatcher";
+import { assertDestructiveTestTarget, resolveDestructiveTestTarget } from "@/lib/identity/destructive-test-guard";
 
-const url = process.env.APPOINTMENT_PG_URL;
-const enabled = Boolean(url && /^postgres(ql)?:\/\//.test(url));
+// Destructive tests run only against a validated disposable database (throws otherwise).
+const { url, enabled } = resolveDestructiveTestTarget();
 
 describe("phase 2F postgres notification claim concurrency", { skip: !enabled }, () => {
   let admin: ReturnType<typeof postgres>;
@@ -54,6 +55,7 @@ describe("phase 2F postgres notification claim concurrency", { skip: !enabled },
       return;
     }
     admin = postgres(url, { max: 1, prepare: false });
+    assertDestructiveTestTarget(url);
     await admin.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await applyIdentityMigrationSql((statement) => admin.unsafe(statement));
     const db = drizzle(admin, { schema: practiceSchema }) as IdentityDb;
