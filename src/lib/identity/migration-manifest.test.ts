@@ -26,7 +26,7 @@ describe("migration ownership, ordering and runner scope (S1-13)", () => {
       assert.ok(existsSync(join(process.cwd(), "drizzle", file.replace(/\.sql$/, ".down.sql"))), `${file} has a down file`);
     }
     // only the enquiry migration belongs to the enquiry owner, and it is the last one
-    assert.deepEqual(MIGRATION_MANIFEST.filter((m) => m.owner === "enquiry").map((m) => m.file), ["0009_enquiry_core.sql", "0010_audit_integrity_confirmation_history.sql", "0011_s2a_audit_metadata_identity_hardening.sql"]);
+    assert.deepEqual(MIGRATION_MANIFEST.filter((m) => m.owner === "enquiry").map((m) => m.file), ["0009_enquiry_core.sql", "0010_audit_integrity_confirmation_history.sql", "0011_s2a_audit_metadata_identity_hardening.sql", "0012_s2a_history_insert_guard_owner.sql"]);
     assert.equal(MIGRATION_MANIFEST.at(-1)?.owner, "enquiry");
     // a stray SQL file that is not a numbered migration or a down file is flagged
     const stray = readdirSync(join(process.cwd(), "drizzle")).filter((name) => !/^\d{4}_.*(\.down)?\.sql$/.test(name));
@@ -40,7 +40,7 @@ describe("migration ownership, ordering and runner scope (S1-13)", () => {
     assert.deepEqual(runnerOwners({ MIGRATE_ENQUIRY: "TRUE" }), ["identity", "appointments"], "only the exact value opts in");
     assert.deepEqual(runnerOwners({ MIGRATE_ENQUIRY: "true" }), ["identity", "appointments", "enquiry"]);
     const runnerFiles = readIdentityMigrationFiles(runnerOwners({}));
-    assert.equal(runnerFiles.length, MIGRATION_MANIFEST.length - 3);
+    assert.equal(runnerFiles.length, MIGRATION_MANIFEST.length - 4);
     assert.ok(!runnerFiles.some((sql) => sql.includes("CREATE TABLE IF NOT EXISTS enquiries") || sql.includes("appointment_request_confirmations")));
     assert.equal(readIdentityMigrationFiles().length, MIGRATION_MANIFEST.length, "test worlds still apply everything");
     for (const script of ["scripts/migrate-identity.ts", "scripts/migrate-local.ts"]) {

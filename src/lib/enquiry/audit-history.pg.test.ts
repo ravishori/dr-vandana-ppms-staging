@@ -455,6 +455,7 @@ describe("S2-A on real PostgreSQL: audit integrity, confirmation history and adv
       // f. BEFORE/AFTER evidence: with 0011 rolled back (the 0010 definitions), the same planted objects defeat two invoker-side
       //    guards. Everything runs in a transaction that is rolled back, so no forged row remains.
       class Rollback extends Error {}
+      await sql.unsafe(migration("0012_s2a_history_insert_guard_owner.down.sql"));
       await sql.unsafe(migration("0011_s2a_audit_metadata_identity_hardening.down.sql"));
       try {
         const demo = await sql.begin(async (tx) => {
@@ -477,6 +478,7 @@ describe("S2-A on real PostgreSQL: audit integrity, confirmation history and adv
         assert.deepEqual(demo, { forged: 1, leaked: 1 }, "before 0011 the planted objects bypass the history insert guard and the top-level metadata guard (documented defect class)");
       } finally {
         await sql.unsafe(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
+        await sql.unsafe(migration("0012_s2a_history_insert_guard_owner.sql"));
       }
       assert.equal((await sql`SELECT count(*)::int AS n FROM appointment_request_confirmations WHERE db_role = 'forged'`)[0].n, 0, "the demonstration left no forged row");
       assert.equal((await sql`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'S2A_PG_DEMO'`)[0].n, 0);
@@ -488,6 +490,102 @@ describe("S2-A on real PostgreSQL: audit integrity, confirmation history and adv
       for (const signature of shadows) await sql.unsafe(`DROP FUNCTION IF EXISTS public.${signature}`);
       await sql.unsafe(`DROP SCHEMA IF EXISTS ${EVIL_SCHEMA} CASCADE`);
     }
+  });
+
+  it("[TC-ENQ-094] F-1: a role holding INSERT on the history table cannot forge rows through its own trigger (temporary table, public-schema table, nested triggers); the legitimate writer is unaffected", async () => {
+    const loginRole = String((await sql`SELECT session_user AS u`)[0].u);
+    const forgedCount = async () => Number((await sql`SELECT count(*)::int AS n FROM appointment_request_confirmations WHERE db_role = 'forged'`)[0].n);
+    const forgeSql = (seq: number, requestId: string) =>
+      `INSERT INTO appointment_request_confirmations (id, appointment_request_id, sequence_no, event_type, from_status, to_status, actor_user_id, actor_identity_source, db_role, occurred_at, confirmed_at)
+       VALUES ('${randomUUID()}', '${requestId}', ${seq}, 'CONFIRMED', 'X', 'CONFIRMED', '${people.psychologist}', 'application_asserted', 'forged', now(), now())`;
+    const request = validRequestRow(ring, { status: "CONFIRMED", confirmed_at: T1, confirmed_by_user_id: people.psychologist });
+    await insertRequest(request);
+    const GUARD = /written only by the appointment_requests history trigger/;
+
+    // 1. direct inserts are refused for the over-privileged role; the runtime role has no privilege at all
+    await refused(as(ATTACKER_ROLE, (tx) => tx.unsafe(forgeSql(50, request.id as string))), GUARD);
+    await refused(as(APP_ROLE, (tx) => tx.unsafe(forgeSql(51, request.id as string))), /permission denied/);
+
+    // 2. the attacker reaches trigger depth 2 from a trigger on a TEMPORARY table (no CREATE on any schema needed)
+    await refused(
+      as(ATTACKER_ROLE, async (tx) => {
+        await tx.unsafe("CREATE TEMP TABLE att_tmp (x int)");
+        await tx.unsafe(`CREATE FUNCTION pg_temp.att_fn() RETURNS trigger AS $$ BEGIN ${forgeSql(52, request.id as string)}; RETURN NEW; END $$ LANGUAGE plpgsql`);
+        await tx.unsafe("CREATE TRIGGER att_trg AFTER INSERT ON att_tmp FOR EACH ROW EXECUTE FUNCTION pg_temp.att_fn()");
+        await tx.unsafe("INSERT INTO att_tmp VALUES (1)");
+      }),
+      GUARD,
+    );
+
+    // 3. the same from a trigger on a table the attacker created in the public schema, and through two nested triggers
+    await refused(
+      as(ATTACKER_ROLE, async (tx) => {
+        await tx.unsafe("CREATE TABLE public.att_a (x int)");
+        await tx.unsafe("CREATE TABLE public.att_b (x int)");
+        await tx.unsafe(`CREATE FUNCTION public.att_fn_b() RETURNS trigger AS $$ BEGIN ${forgeSql(53, request.id as string)}; RETURN NEW; END $$ LANGUAGE plpgsql`);
+        await tx.unsafe("CREATE FUNCTION public.att_fn_a() RETURNS trigger AS $$ BEGIN INSERT INTO public.att_b VALUES (1); RETURN NEW; END $$ LANGUAGE plpgsql");
+        await tx.unsafe("CREATE TRIGGER att_trg_b AFTER INSERT ON public.att_b FOR EACH ROW EXECUTE FUNCTION public.att_fn_b()");
+        await tx.unsafe("CREATE TRIGGER att_trg_a AFTER INSERT ON public.att_a FOR EACH ROW EXECUTE FUNCTION public.att_fn_a()");
+        await tx.unsafe("INSERT INTO public.att_a VALUES (1)");
+      }),
+      GUARD,
+    );
+    // ... and with a SECURITY DEFINER function owned by the attacker (it still runs as the attacker)
+    await refused(
+      as(ATTACKER_ROLE, async (tx) => {
+        await tx.unsafe("CREATE TEMP TABLE att_tmp2 (x int)");
+        await tx.unsafe(`CREATE FUNCTION pg_temp.att_def() RETURNS trigger AS $$ BEGIN ${forgeSql(54, request.id as string)}; RETURN NEW; END $$ LANGUAGE plpgsql SECURITY DEFINER`);
+        await tx.unsafe("CREATE TRIGGER att_trg2 AFTER INSERT ON att_tmp2 FOR EACH ROW EXECUTE FUNCTION pg_temp.att_def()");
+        await tx.unsafe("INSERT INTO att_tmp2 VALUES (1)");
+      }),
+      GUARD,
+    );
+    assert.equal(await forgedCount(), 0, "no forged row was persisted by any attempt");
+
+    // 4. the legitimate SECURITY DEFINER writer still works for the runtime role: confirm, re-confirm, reschedule, cancel
+    const live = validRequestRow(ring);
+    await insertRequest(live);
+    await as(APP_ROLE, (tx) =>
+      tx`UPDATE appointment_requests SET status = 'CONFIRMED', confirmed_at = ${T1}, confirmed_by_user_id = ${people.psychologist}, status_changed_at = ${T1}, updated_at = ${T1} WHERE id = ${live.id as string}`,
+    );
+    await as(APP_ROLE, (tx) => tx`UPDATE appointment_requests SET confirmed_by_user_id = ${people.administrator}, confirmed_at = ${T2} WHERE id = ${live.id as string}`);
+    await as(APP_ROLE, async (tx) => {
+      await tx`SELECT set_config('ppms.actor_user_id', ${people.psychologist}, true)`;
+      await tx`UPDATE appointment_requests SET status = 'RESCHEDULED', status_changed_at = ${T2}, updated_at = ${T2} WHERE id = ${live.id as string}`;
+    });
+    await as(APP_ROLE, async (tx) => {
+      await tx`SELECT set_config('ppms.actor_user_id', ${people.administrator}, true)`;
+      await tx`UPDATE appointment_requests SET status = 'CANCELLED', status_changed_at = ${T2}, updated_at = ${T2} WHERE id = ${live.id as string}`;
+    });
+    assert.deepEqual((await history(live.id)).map((r) => [r.event_type, r.db_role]), [["CONFIRMED", APP_ROLE], ["RECONFIRMED", APP_ROLE], ["RESCHEDULED", APP_ROLE], ["CANCELLED", APP_ROLE]]);
+    // the owner/migration role still writes through the same path, and atomicity holds: a refused change leaves no history
+    const before = (await history(live.id)).length;
+    await refused(as(APP_ROLE, (tx) => tx`UPDATE appointment_requests SET status = 'CONFIRMED', confirmed_by_user_id = ${people.staff}, confirmed_at = ${T2} WHERE id = ${live.id as string}`), /requires an active user|cannot|transition/i);
+    assert.equal((await history(live.id)).length, before);
+
+    // 5. BEFORE/AFTER: with 0012 rolled back the same temporary-table attack forges a row (rolled back so nothing remains)
+    class Rollback extends Error {}
+    await sql.unsafe(migration("0012_s2a_history_insert_guard_owner.down.sql"));
+    try {
+      const demo = await sql.begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL SESSION AUTHORIZATION ${ATTACKER_ROLE}`);
+        await tx.unsafe("CREATE TEMP TABLE att_tmp3 (x int)");
+        await tx.unsafe(`CREATE FUNCTION pg_temp.att_fn3() RETURNS trigger AS $$ BEGIN ${forgeSql(55, request.id as string)}; RETURN NEW; END $$ LANGUAGE plpgsql`);
+        await tx.unsafe("CREATE TRIGGER att_trg3 AFTER INSERT ON att_tmp3 FOR EACH ROW EXECUTE FUNCTION pg_temp.att_fn3()");
+        await tx.unsafe("INSERT INTO att_tmp3 VALUES (1)");
+        const forged = Number((await tx`SELECT count(*)::int AS n FROM appointment_request_confirmations WHERE db_role = 'forged'`)[0].n);
+        throw Object.assign(new Rollback("rolled back on purpose"), { forged });
+      }).catch((error: Error & { forged?: number }) => {
+        if (error instanceof Rollback) return error.forged;
+        throw error;
+      });
+      assert.equal(demo, 1, "before 0012 the temporary-table trigger forges a history row (documented defect)");
+    } finally {
+      await sql.unsafe(migration("0012_s2a_history_insert_guard_owner.sql"));
+    }
+    assert.equal(await forgedCount(), 0);
+    assert.equal(loginRole.length > 0, true);
+    assert.deepEqual(failing(await verify()), []);
   });
 
   it("[TC-ENQ-087] schema verification passes, the application-role check passes the intended role and flags the over-privileged one, and tampering is detected on real PostgreSQL", async () => {

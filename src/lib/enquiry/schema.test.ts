@@ -437,16 +437,20 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
       await client.exec(migration("0009_enquiry_core.sql")); // idempotent re-runs on the same schema
       await client.exec(migration("0010_audit_integrity_confirmation_history.sql"));
       await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
+      await client.exec(migration("0012_s2a_history_insert_guard_owner.sql"));
       assert.deepEqual(await names(client, "tables"), tables);
       assert.deepEqual(await names(client, "triggers"), triggers);
       assert.deepEqual(await names(client, "functions"), functions);
       assert.deepEqual(await columnsOfAudit(), auditColumns);
 
       // 0011 comes off first (functions only), then 0010
+      await client.exec(migration("0012_s2a_history_insert_guard_owner.down.sql"));
       await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.down.sql"));
+      await client.exec(migration("0012_s2a_history_insert_guard_owner.down.sql")); // idempotent down
       await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.down.sql")); // idempotent down
       assert.deepEqual(await names(client, "functions"), functions, "0011 down restores the 0010 function set");
       await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
+      await client.exec(migration("0012_s2a_history_insert_guard_owner.sql"));
       await client.exec(migration("0010_audit_integrity_confirmation_history.down.sql"));
       assert.deepEqual(await names(client, "tables"), tables.filter((t) => t !== "appointment_request_confirmations"));
       assert.ok(!(await names(client, "triggers")).some((t) => /^audit_logs_|^appointment_request_confirmations_|confirmation_evidence_guard|confirmation_history/.test(t)));
@@ -468,6 +472,7 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
       await client.exec(migration("0009_enquiry_core.sql"));
       await client.exec(migration("0010_audit_integrity_confirmation_history.sql"));
       await client.exec(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
+      await client.exec(migration("0012_s2a_history_insert_guard_owner.sql"));
       assert.deepEqual(await names(client, "tables"), tables, "re-applied schema equals the original");
       assert.deepEqual(await names(client, "triggers"), triggers);
       assert.deepEqual(await names(client, "functions"), functions);
@@ -483,7 +488,7 @@ describe("migration 0009 apply, reapply and rollback (PGlite)", () => {
       const text = readFileSync(join(process.cwd(), "drizzle", file), "utf8").replace(/\r\n/g, "\n");
       assert.equal(createHash("sha256").update(text).digest("hex"), hash, `${file} changed`);
     }
-    assert.equal(Object.keys(expected).length, 22, "eleven migrations and their down files");
+    assert.equal(Object.keys(expected).length, 24, "twelve migrations and their down files");
     assert.ok("0009_enquiry_core.sql" in expected && "0009_enquiry_core.down.sql" in expected);
     assert.ok("0010_audit_integrity_confirmation_history.sql" in expected && "0010_audit_integrity_confirmation_history.down.sql" in expected);
     assert.ok("0011_s2a_audit_metadata_identity_hardening.sql" in expected && "0011_s2a_audit_metadata_identity_hardening.down.sql" in expected);

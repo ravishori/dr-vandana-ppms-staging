@@ -14,17 +14,22 @@
 --    schema-qualified and with the same fixed search_path, because the history writer calls it.
 --
 -- Not changed: privileges, owners, triggers, tables, constraints, and the append-only behaviour.
+--
+-- ATOMICITY: the whole migration is ONE statement (a single DO block), so every client applies it all-or-nothing: the migration
+-- runners (one call per file), `psql -f` (which would otherwise commit statement by statement) and pooled connections. The
+-- safety checks run before any other function is replaced; if one fails nothing at all is changed. No explicit BEGIN/COMMIT is
+-- used because a failed explicit transaction would leave a pooled connection in an aborted state.
 
-DO $$
+DO $mig$
 BEGIN
   IF to_regclass('public.audit_logs') IS NULL
      OR to_regclass('public.appointment_request_confirmations') IS NULL
      OR to_regprocedure('public.audit_logs_integrity_insert()') IS NULL THEN
     RAISE EXCEPTION '0011 requires migration 0010 to be applied first';
   END IF;
-END
-$$;
 
+  -- the stricter metadata guard first, then the check of existing rows with it, before anything else changes
+  EXECUTE $fn$
 CREATE OR REPLACE FUNCTION public.audit_metadata_is_safe(m jsonb)
 RETURNS boolean AS $$
   SELECT m IS NULL
@@ -38,7 +43,12 @@ RETURNS boolean AS $$
                  OR pg_catalog.lower(k.key) OPERATOR(pg_catalog.=) ANY (ARRAY['code', 'session'])
             );
 $$ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp;
+  $fn$;
+  IF EXISTS (SELECT 1 FROM public.audit_logs WHERE NOT public.audit_metadata_is_safe(metadata)) THEN
+    RAISE EXCEPTION 'existing audit_logs rows hold nested sensitive metadata keys; stop and prepare an approved review plan (no rows were changed)';
+  END IF;
 
+  EXECUTE $fn$
 CREATE OR REPLACE FUNCTION public.audit_logs_integrity_insert()
 RETURNS trigger AS $$
 DECLARE
@@ -60,14 +70,18 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp;
+  $fn$;
 
+  EXECUTE $fn$
 CREATE OR REPLACE FUNCTION public.audit_logs_immutable()
 RETURNS trigger AS $$
 BEGIN
   RAISE EXCEPTION 'audit_logs is append-only';
 END;
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp;
+  $fn$;
 
+  EXECUTE $fn$
 CREATE OR REPLACE FUNCTION public.appointment_request_confirmations_insert_guard()
 RETURNS trigger AS $$
 BEGIN
@@ -77,14 +91,18 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp;
+  $fn$;
 
+  EXECUTE $fn$
 CREATE OR REPLACE FUNCTION public.appointment_request_confirmations_immutable()
 RETURNS trigger AS $$
 BEGIN
   RAISE EXCEPTION 'appointment_request_confirmations is append-only';
 END;
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp;
+  $fn$;
 
+  EXECUTE $fn$
 CREATE OR REPLACE FUNCTION public.appointment_requests_confirmation_evidence_guard()
 RETURNS trigger AS $$
 BEGIN
@@ -98,8 +116,9 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp;
+  $fn$;
 
--- Same behaviour as 0009, schema-qualified, with a fixed search path (callers' search_path no longer matters).
+  EXECUTE $fn$
 CREATE OR REPLACE FUNCTION public.enquiry_require_user(p_user uuid, p_roles text[], p_what text)
 RETURNS void AS $$
 BEGIN
@@ -114,7 +133,9 @@ BEGIN
   END IF;
 END;
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp;
+  $fn$;
 
+  EXECUTE $fn$
 CREATE OR REPLACE FUNCTION public.appointment_requests_confirmation_history()
 RETURNS trigger AS $$
 DECLARE
@@ -177,16 +198,6 @@ BEGIN
   RETURN NULL;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
-
--- The metadata check is now stricter than at 0010. Existing rows were validated by the weaker check, so prove none of them
--- would fail the new one; if any do, stop (evidence is never rewritten) and let the owner decide.
-DO $$
-DECLARE
-  v_bad bigint;
-BEGIN
-  SELECT count(*) INTO v_bad FROM public.audit_logs WHERE NOT public.audit_metadata_is_safe(metadata);
-  IF v_bad > 0 THEN
-    RAISE EXCEPTION '% existing audit_logs rows hold nested sensitive metadata keys; stop and prepare an approved review plan (no rows were changed)', v_bad;
-  END IF;
+  $fn$;
 END
-$$;
+$mig$;

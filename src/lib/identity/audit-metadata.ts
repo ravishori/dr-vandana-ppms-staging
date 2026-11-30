@@ -4,6 +4,8 @@
  * Policy (applied at every depth, through objects, arrays and arrays of arrays):
  *   - a sensitive key anywhere inside a top-level entry removes that WHOLE top-level entry (the subtree is dropped rather
  *     than partially kept, so a structure with a changed meaning is never stored);
+ *   - every entry is first normalised to plain JSON (JSON.stringify then JSON.parse), so a custom toJSON() cannot introduce a
+ *     key after filtering; an entry that cannot be serialised (cycle, BigInt, throwing getter) is removed;
  *   - a string longer than 500 characters anywhere inside an entry removes the whole entry (the previous limit, now recursive);
  *   - an entry nested deeper than MAX_DEPTH is removed (also stops runaway or cyclic structures);
  *   - removed values are never logged or echoed.
@@ -42,6 +44,22 @@ function unsafe(value: unknown, policy: MetadataPolicy, depth: number): boolean 
   return false;
 }
 
+/**
+ * Turns a value into the plain JSON data that will actually be stored, exactly as the database driver will serialise it
+ * (custom toJSON() methods, Date, Map, undefined and function members are resolved here). Reports failure when the value
+ * cannot be serialised safely (a cycle, a BigInt, a throwing getter or toJSON, or something too deep for the serialiser);
+ * the caller then drops the entry. The thrown error is never inspected, so nothing from the value can reach a message or log.
+ */
+function toPlainJson(value: unknown): { ok: true; value: unknown } | { ok: false } {
+  try {
+    const text = JSON.stringify(value);
+    if (text === undefined) return { ok: false };
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export function sanitizeMetadata(
   metadata: Record<string, unknown> | undefined,
   policy: MetadataPolicy,
@@ -49,8 +67,11 @@ export function sanitizeMetadata(
   if (!metadata) return undefined;
   const safe: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(metadata)) {
-    if (isSensitiveMetadataKey(key, policy) || unsafe(value, policy, 1)) continue;
-    safe[key] = value;
+    if (isSensitiveMetadataKey(key, policy)) continue;
+    // normalise FIRST: filtering must see the same data that will be stored, not the pre-serialisation object
+    const plain = toPlainJson(value);
+    if (!plain.ok || unsafe(plain.value, policy, 1)) continue;
+    safe[key] = plain.value;
   }
   return safe;
 }

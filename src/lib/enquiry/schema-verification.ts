@@ -175,7 +175,7 @@ export const ENQUIRY_FUNCTIONS = [
 const TRIGGER_CATALOG_SQL =
   "SELECT t.tgname AS name, t.tgenabled::text AS enabled, c.relname AS relname, pg_get_triggerdef(t.oid) AS definition FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal";
 const FUNCTION_CATALOG_SQL =
-  "SELECT p.proname AS name, p.prosecdef AS secdef, coalesce(p.proconfig::text, '') AS config, pg_get_userbyid(p.proowner) AS owner FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'";
+  "SELECT p.proname AS name, p.prosecdef AS secdef, coalesce(p.proconfig::text, '') AS config, pg_get_userbyid(p.proowner) AS owner, p.prosrc AS src FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'";
 const TABLE_OWNER_SQL =
   "SELECT c.relname AS name, pg_get_userbyid(c.relowner) AS owner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN ('enquiries', 'appointment_requests', 'enquiry_activities', 'data_key_registry', 'appointment_request_confirmations', 'audit_logs')";
 const COLUMN_CATALOG_SQL =
@@ -299,6 +299,15 @@ export async function verifyEnquirySchema(query: SchemaQueryFn): Promise<SchemaV
       const ok = candidates.length > 0 && candidates.every((row) => typeof row.config === "string" && /^\{"?search_path=pg_catalog, pg_temp"?\}$/.test(row.config));
       return { name: `function-search-path:${name}`, status: ok ? "PASS" : "FAIL" };
     }),
+    // the history insert guard must require BOTH the trigger depth and that the executing role is the history writer's owner;
+    // a definition check (the guard cannot be probed by a read-only query): every overload of that name must contain both
+    {
+      name: "function-definition:appointment_request_confirmations_insert_guard-owner-check",
+      status: (() => {
+        const candidates = functions.filter((candidate) => candidate.name === "appointment_request_confirmations_insert_guard");
+        return candidates.length > 0 && candidates.every((row) => typeof row.src === "string" && /pg_trigger_depth/.test(row.src) && /current_user/.test(row.src) && /pg_get_userbyid\(p\.proowner\)/.test(row.src)) ? "PASS" : "FAIL";
+      })(),
+    },
     // behavioural probe of the pure metadata guard: nested, array and array-of-array sensitive keys must be refused, safe data accepted
     {
       name: "behaviour:audit-metadata-guard-is-recursive",

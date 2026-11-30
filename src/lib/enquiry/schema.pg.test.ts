@@ -298,8 +298,10 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
 
   it("rolls back in order (0010 then 0009) to the previous schema, leaves existing tables and data intact, and re-applies identically", async () => {
     // 0011 changes functions only, so its down file works even though evidence exists, and re-applies
+    await sql.unsafe(migration("0012_s2a_history_insert_guard_owner.down.sql"));
     await sql.unsafe(migration("0011_s2a_audit_metadata_identity_hardening.down.sql"));
     await sql.unsafe(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
+    await sql.unsafe(migration("0012_s2a_history_insert_guard_owner.sql"));
     // the database now holds audit rows written after 0010, so the guarded down file must refuse here
     await assert.rejects(sql.unsafe(migration("0010_audit_integrity_confirmation_history.down.sql")), /refusing to drop/);
     // rebuild a clean schema (users and roles only, no audit rows) on which the rollback is allowed
@@ -332,11 +334,13 @@ describe("[TC-ENQ-055] migration 0009 on real PostgreSQL: apply, verify, constra
     await sql.unsafe(migration("0009_enquiry_core.sql"));
     await sql.unsafe(migration("0010_audit_integrity_confirmation_history.sql"));
     await sql.unsafe(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
+    await sql.unsafe(migration("0012_s2a_history_insert_guard_owner.sql"));
     assert.deepEqual(await tables(), before);
     assert.deepEqual(await triggersNow(), triggersBefore);
     await sql.unsafe(migration("0009_enquiry_core.sql")); // idempotent re-runs
     await sql.unsafe(migration("0010_audit_integrity_confirmation_history.sql"));
     await sql.unsafe(migration("0011_s2a_audit_metadata_identity_hardening.sql"));
+    await sql.unsafe(migration("0012_s2a_history_insert_guard_owner.sql"));
     assert.deepEqual(await functions(), functionsBefore);
     assert.deepEqual(failing(await verifyEnquiry()), []);
   });

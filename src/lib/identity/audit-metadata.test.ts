@@ -68,3 +68,65 @@ describe("recursive metadata filtering (S2-A hardening)", () => {
     assert.equal(seen.length, 0);
   });
 });
+
+describe("custom serialisation cannot introduce sensitive keys (S2-A final remediation F-3)", () => {
+  class WithToJson {
+    visible = 1;
+    constructor(private readonly produced: unknown) {}
+    toJSON() {
+      return this.produced;
+    }
+  }
+  const SECRET = "SYNTHETIC_SECRET_VALUE";
+
+  it("[TC-ENQ-092] a toJSON() that returns sensitive keys is removed, for every supported key family, in both policies", () => {
+    for (const key of ["password", "token", "otp", "secret", "Authorization", "recoveryCode", "cookie", "session", "code"]) {
+      for (const policy of ["audit", "security_event"] as const) {
+        const result = sanitizeMetadata({ keep: 1, entry: new WithToJson({ [key]: SECRET }) }, policy);
+        assert.deepEqual(result, { keep: 1 }, `${policy}/${key}`);
+      }
+    }
+  });
+
+  it("[TC-ENQ-092] nested toJSON() objects, arrays of them, and toJSON() returning arrays or long strings are caught after normalisation", () => {
+    assert.deepEqual(audit({ keep: 1, a: { b: new WithToJson({ token: SECRET }) } }), { keep: 1 });
+    assert.deepEqual(audit({ keep: 1, a: [1, new WithToJson([[{ otp: SECRET }]])] }), { keep: 1 });
+    assert.deepEqual(audit({ keep: 1, a: new WithToJson("x".repeat(501)) }), { keep: 1 });
+    assert.deepEqual(audit({ keep: 1, a: new WithToJson({ nested: { deeper: [{ Password: SECRET }] } }) }), { keep: 1 });
+    // a toJSON() that returns something safe is stored as that safe value
+    assert.deepEqual(audit({ a: new WithToJson({ count: 2 }) }), { a: { count: 2 } });
+  });
+
+  it("[TC-ENQ-092] what is stored is the normalised plain data: Date becomes its ISO string, undefined and function members disappear", () => {
+    const result = audit({ when: new Date(0), gone: undefined, nested: { fn: () => 1, ok: true, undef: undefined } });
+    assert.deepEqual(result, { when: "1970-01-01T00:00:00.000Z", nested: { ok: true } });
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), result, "stored form equals filtered form");
+  });
+
+  it("[TC-ENQ-092] unserialisable values are dropped without leaking: throwing toJSON, throwing getter, cycle, cycle through toJSON, BigInt", () => {
+    const messages: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => messages.push(args.join(" "));
+    try {
+      const throwing = { toJSON() { throw new Error(SECRET); } };
+      const getter = Object.defineProperty({}, "x", { enumerable: true, get() { throw new Error(SECRET); } });
+      const cyclic: Record<string, unknown> = {};
+      cyclic.self = { inner: cyclic };
+      const viaToJson = { toJSON() { return cyclic; } };
+      assert.deepEqual(audit({ keep: 1, throwing, getter, cyclic, viaToJson, big: BigInt(1) }), { keep: 1 });
+    } finally {
+      console.error = original;
+    }
+    assert.deepEqual(messages, []);
+  });
+
+  it("[TC-ENQ-092] the depth limit, the 500-character limit and ordinary safe metadata are unchanged", () => {
+    let deep: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < MAX_METADATA_DEPTH + 2; i++) deep = { n: deep };
+    assert.deepEqual(audit({ ok: 1, deep }), { ok: 1 });
+    assert.deepEqual(audit({ ok: 1, long: "x".repeat(501), edge: "x".repeat(500) }), { ok: 1, edge: "x".repeat(500) });
+    const safe = { n: null, t: true, num: 3.5, text: "ordinary", list: [1, "two", null, { ok: false }], nested: { a: { b: [] } } };
+    assert.deepEqual(audit(safe), safe);
+    assert.deepEqual(event({ mfaRequired: true, reason: "rate_limited" }), { mfaRequired: true, reason: "rate_limited" });
+  });
+});

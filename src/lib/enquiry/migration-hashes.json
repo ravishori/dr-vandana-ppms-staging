@@ -20,5 +20,7 @@
   "0010_audit_integrity_confirmation_history.down.sql": "cf3ed0ab6f05a44f49d0eae5726351e06ec7a012173cda5ca5e025d1e822a198",
   "0010_audit_integrity_confirmation_history.sql": "1ef7190b8df9ff6cd27c884e9479d8e78898c2807e932caf4e537a42f378d708",
   "0011_s2a_audit_metadata_identity_hardening.down.sql": "d29c94d6881748f33ef41b9d9e0e0bde00576a4e7c09a26b9dded7848d564365",
-  "0011_s2a_audit_metadata_identity_hardening.sql": "74d43f97a04607fc8ef0106ed3e3b01da706e4d69eb12c186f4facc7fff9e8c3"
+  "0011_s2a_audit_metadata_identity_hardening.sql": "2dcef27a99c3029dad910effe20554a56e32dd64f3933ed1a0d42e489f9816c2",
+  "0012_s2a_history_insert_guard_owner.down.sql": "4e3c3225d9d59e27277efab3bbb2e229a24076396133f71dc9de861c26f04cf1",
+  "0012_s2a_history_insert_guard_owner.sql": "39d1c333df8d8bbbf6feee8b6a097f13d3953f587f55c257041dc11c23543b67"
 }
