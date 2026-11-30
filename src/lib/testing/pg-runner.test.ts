@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -90,12 +90,13 @@ describe("PostgreSQL integration-test discovery, output parsing and CI gating (S
     assert.match(evaluate(files, [clean("a.pg.test.ts"), variant({ pass: 2 })], env).join(), /2 passed of 3/);
   });
 
-  it("[TC-ENQ-074] the runner starts the test process with an explicit TAP reporter and the current Node produces a parseable summary", async () => {
+  it("[TC-ENQ-074] the runner starts the test process with an explicit TAP reporter and the current Node produces a parseable summary", async (t) => {
     const { REPORTER_ARGS, summarize } = await load();
     assert.deepEqual(REPORTER_ARGS, ["--test-reporter=tap"]);
     assert.match(readFileSync("scripts/run-pg-tests.mjs", "utf8"), /\.\.\.REPORTER_ARGS/);
     const dir = mkdtempSync(join(tmpdir(), "pgrunner-"));
     const file = join(dir, "sample.test.mjs");
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
     writeFileSync(file, 'import { it } from "node:test"; it("a", () => {}); it("b", () => {}); it("c", { skip: true }, () => {});');
     const childEnv = { ...process.env };
     delete childEnv.NODE_TEST_CONTEXT; // this test itself runs inside node:test

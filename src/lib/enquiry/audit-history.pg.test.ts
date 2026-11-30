@@ -62,14 +62,6 @@ describe("S2-A on real PostgreSQL: audit integrity, confirmation history and adv
     }
   }
 
-  async function dropTestObjects() {
-    await sql.unsafe(`DROP SCHEMA IF EXISTS ${EVIL_SCHEMA} CASCADE`).catch(() => undefined);
-    for (const role of TEST_ROLES) {
-      await sql.unsafe(`DROP OWNED BY ${role}`).catch(() => undefined);
-      await sql.unsafe(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
-    }
-  }
-
   before(async () => {
     if (!url) return;
     sql = postgres(url, { max: 1, prepare: false });
@@ -90,6 +82,14 @@ describe("S2-A on real PostgreSQL: audit integrity, confirmation history and adv
     await sql.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON audit_logs, appointment_requests, appointment_request_confirmations TO ${ATTACKER_ROLE}`);
     await sql.unsafe(`GRANT CREATE ON SCHEMA public TO ${ATTACKER_ROLE}`);
   });
+
+  async function dropTestObjects() {
+    await sql.unsafe(`DROP SCHEMA IF EXISTS ${EVIL_SCHEMA} CASCADE`).catch(() => undefined);
+    for (const role of TEST_ROLES) {
+      await sql.unsafe(`DROP OWNED BY ${role}`).catch(() => undefined);
+      await sql.unsafe(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
+    }
+  }
 
   after(async () => {
     if (!sql) return;
