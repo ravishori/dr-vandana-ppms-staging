@@ -1,4 +1,4 @@
-# QA-FOUNDATION-01 – audit report and implementation plan (PROPOSED – awaiting owner review)
+# QA-FOUNDATION-01 – audit report and implementation plan (APPROVED 2026-11-30, DEC-013; the PostgreSQL guard is done, `a4d93a2`; Q1-Q6 not started)
 
 Baseline: branch `integration/ppms-phase1`, commit `e71dba7` (M14 S4 code exists in the working tree but is uncommitted and not part of this audit's baseline).
 Scope of this document: read-only audit plus a plan. **No framework, script, dependency, test or production file was created or changed.** No credentials appear below.

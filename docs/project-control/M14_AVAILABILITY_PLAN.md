@@ -72,7 +72,7 @@ Psychologist: full access to own configuration. Patient, anonymous, other roles:
 | S1 (DONE at `ddb912b`) | Migration `0008` + down + `migrate-local` + schema verification (new constraints and index required, constraints must be validated, not `NOT VALID`) | PGlite and disposable PostgreSQL migrate; down tested; verification fails when a constraint or the index is missing; `DATABASE_STATUS.md` updated |
 | S2 | `availability-admin.ts`, validation, audit actions, impact preview - **DONE at `6f70b2d`** | 17 tests incl. authorization matrix, isolation, boundaries, staleness, audit rollback, type integrity |
 | S3 | Psychologist UI and Server Actions, nav link - **DONE at `aae6d8f`** | 15 form-layer tests, 14 browser checks, screenshots in `evidence/m14-s3/` |
-| S4 | Patient UX additions | tests plus live local booking check |
+| S4 | Patient UX additions - **DONE: code `0cfc0de`** (feature commit `dfd7818`, follow-up fix `0cfc0de`) | 17 view tests, 14 browser/keyboard/accessibility checks, screenshots in `evidence/m14-s4/` |
 | S5 | Real-PostgreSQL concurrency tests on a disposable cluster | recorded results |
 | S6 | Full quality gates (tests, tsc, eslint, build, docs audit/validate/report), register/status/changelog/security updates, final commit | gate results with exact SHA |
 
@@ -88,6 +88,11 @@ Psychologist: full access to own configuration. Patient, anonymous, other roles:
 - **Rate limiting (assessed against the existing architecture):** the identity context already carries a limiter (`ctx.rateLimit.consume(key, max, windowMs)`) that is in-memory outside production and the fail-closed Upstash store in production builds; lifecycle and booking already use per-user and per-IP keys. S3 reuses it unchanged: 60 writes and 120 previews per 15 minutes, each per user and per IP, consumed after authorization so refused callers cannot exhaust a legitimate user's budget. Trade-off: the per-IP key can throttle several users behind one office address.
 - **Optimistic concurrency:** each weekly-hours row, the booking-rules row and each appointment type expose their `updated_at` as a revision; the form carries it as `expectedRevision`; a mismatch under the calendar lock returns the fixed "changed elsewhere" message. Double submission is covered by the same mechanism (the second submit carries a stale revision) and by duplicate-entry checks for exceptions and type names.
 - **Known limits:** a booking racing a configuration change on two real connections is untested (S5); the first five browser checks preceded a UI fix and were not repeated; no screen-reader pass.
+
+### 4.3 S4 review notes
+- The booking page now asks the server for a **booking view** (types with their allowed date range, an IST label, an explicit not-configured state) and for **slots with a reason when empty** (too soon, too far, closed, fully booked); a server-computed next-available-days list scans at most 60 days inside the window. None of this is trusted at submission: `requestAppointment` still recomputes under the calendar lock.
+- A refused request keeps its idempotency key bound to that time (verified), so the form issues a fresh key after every refusal; an in-flight double click is stopped by a submission guard, and a network retry of the same request reuses the key and is replayed by the server.
+- Real simultaneous bookings on two PostgreSQL connections are now covered by the existing `booking.pg` and `lifecycle.pg` tests, which ran locally for the first time once the destructive-test guard existed (6 passed on PostgreSQL 18.6). Configuration-versus-booking races on real connections remain stage S5.
 
 ## 5. Dependencies
 Features AUTH-001, AUTH-012, APPT-002, APPT-003, APPT-004; decisions DEC-001, DEC-007, DEC-011; tooling `migrate-local`, `docs-governance`; a local PostgreSQL for S5. No external service.

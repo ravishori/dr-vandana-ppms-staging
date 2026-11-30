@@ -6,7 +6,7 @@ Read `README.md` first. This page is a dashboard; evidence lives in the other do
 - Project: Dr. Vandana Rajiv Chaudhary website (public, live) and the Psychology Practice Management System (PPMS, in development).
 - Package version: `0.1.0` (`package.json`, no release tagging).
 - Recorded branch: `integration/ppms-phase1`
-- Recorded commit: `aae6d8f` (M14 stage S3; the documentation commit that records it follows). The last **full** quality gates ran on `f33a044` (707/707); S1-S3 were verified with targeted tests, a 582-test regression subset and manual browser checks only (see `TESTING_QA_STATUS.md`). Always compare with `git log -1` and `git ls-remote --heads staging`.
+- Recorded commit: `0cfc0de` (M14 stage S4 code; the documentation commit that records it follows). The last **full** quality gates ran on `f33a044` (707/707); S1-S3 were verified with targeted tests, a regression subset and manual browser checks; S4 additionally had two full-suite runs at `0cfc0de` (782/782 and 751/752 with one worker crash, see `TESTING_QA_STATUS.md`). Always compare with `git log -1` and `git ls-remote --heads staging`.
 - Repositories: private `ravishori/dr-vandana-ppms-staging` (remote `staging`, PPMS only); public `ravishori/dr-vandana-website` (`origin`, no PPMS).
 - Last comprehensive audit: 2026-11-29 (see `LAST_AUDIT.md`; governance verification sprint at `f33a044` the same day)
 
@@ -15,17 +15,17 @@ Read `README.md` first. This page is a dashboard; evidence lives in the other do
 Working tree note: `docs:audit` reports uncommitted entries when documents are being edited; commit before relying on this page.
 
 ## Completion metrics (from `npm run docs:report`, 36 features, equal weight; regenerated 2026-11-30 at `aae6d8f`)
-Two separate scopes. Production-live website (WEB-001, WEB-002, APPT-001; 3 features, already deployed, lightly audited): fully implemented 0/3 because their security layer is NOT_AUDITED, verified locally 1/3, deployed 3/3. PPMS, undeployed (33 features, including the 7 M14 availability features): fully implemented 28/33 = 85%, verified locally 29/33 = 88%, verified on staging 0/33, production-ready 0/33, deployed 0/33. The layer table below mixes both scopes; read these two lines first.
+Two separate scopes. Production-live website (WEB-001, WEB-002, APPT-001; 3 features, already deployed, lightly audited): fully implemented 0/3 because their security layer is NOT_AUDITED, verified locally 1/3, deployed 3/3. PPMS, undeployed (33 features, including the 7 M14 availability features): fully implemented 29/33 = 88%, verified locally 30/33 = 91%, verified on staging 0/33, production-ready 0/33, deployed 0/33. The layer table below mixes both scopes; read these two lines first.
 Method: each feature row in `PROJECT_FEATURE_REGISTER.md` has a status per layer. *Implemented* = that layer is `IMPLEMENTED` or higher. *Verified local/staging* = the feature's TEST status is `TESTED_LOCAL`/`TESTED_STAGING` or higher.
 `N/A` layers are excluded; `NOT_AUDITED` counts as not done. No weighting, no estimates; these four measures are separate: development completion, testing completion, security verification and production readiness.
 
 | Layer | Implemented | Verified local | Verified staging |
 |---|---|---|---|
-| Frontend | 86% (24/28) | 79% (22/28) | 0% (0/28) |
-| Backend | 92% (33/36) | 83% (30/36) | 0% (0/36) |
+| Frontend | 89% (25/28) | 82% (23/28) | 0% (0/28) |
+| Backend | 94% (34/36) | 86% (31/36) | 0% (0/36) |
 | Database | 80% (16/20) | 80% (16/20) | 0% (0/20) |
-| Security controls | 83% (30/36) | 81% (29/36) | 0% (0/36) |
-| Testing | 83% (30/36) | 83% (30/36) | 0% (0/36) |
+| Security controls | 86% (31/36) | 83% (30/36) | 0% (0/36) |
+| Testing | 86% (31/36) | 86% (31/36) | 0% (0/36) |
 | Deployment | 8% (3/36) deployed – the three existing public-site features only | – | – |
 | Documentation | IN_PROGRESS: control documents created 2026-11-29; the API and security pages are summaries from code reading, not generated | – | – |
 | Authentication (AUTH-001..012) | all 12 `IMPLEMENTED` and `TESTED_LOCAL` | | 0 of 12 on staging |
@@ -43,7 +43,7 @@ The "Production ready+" column of the report also counts the three already-live 
 - Deployment: local stack only; hosted staging blocked by the zero-cost decision (`DEPLOYMENT_STATUS.md`).
 
 ## Current milestone
-M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 (`6f70b2d`) and S3 (`aae6d8f`: psychologist availability page and Server Actions) complete; S4 (patient booking experience) awaits approval**. M13 (documentation system) and the authentication milestone are complete for local development.
+M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 (`6f70b2d`) S3 (`aae6d8f`) and S4 (`dfd7818`/`0cfc0de`: patient booking experience) complete; QA-Foundation Q1-Q6 is next (owner approved), then S5 and S6**. M13 (documentation system) and the authentication milestone are complete for local development.
 
 ## Critical blockers
 1. No approved, commercially suitable hosting (Vercel Hobby is non-commercial; no paid plan approved – DEC-003).
@@ -53,7 +53,7 @@ M14 – availability management: plan approved 2026-11-30; **S1 (`ddb912b`), S2 
 
 ## Immediate next actions
 1. Push the sprint commits to the private mirror (`staging` remote only).
-2. Owner approval for M14 stage S4 (patient booking experience).
+2. Owner review of the S4 result, then QA-Foundation Q1 (shared personas and factories).
 3. Decide hosting before any hosted verification.
 
 ## Recent decisions
