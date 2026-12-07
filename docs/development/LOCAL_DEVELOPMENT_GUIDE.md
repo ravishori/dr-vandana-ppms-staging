@@ -53,8 +53,9 @@ Copy `.env.example` to `.env.local` (git-ignored) **or** set them in the PowerSh
 ```powershell
 $env:APP_ENVIRONMENT = "local"
 $env:DATABASE_URL = "postgres://postgres@127.0.0.1:54337/ppms_local_dev"
-$env:AUTH_SESSION_SECRET = "local-only-session-secret-0123456789abcdef"      # 32+ characters, any value locally
-$env:MFA_ENCRYPTION_KEY  = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"   # 64 hex characters
+$hex = { -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) }) }   # 64 random hex characters (verified)
+$env:AUTH_SESSION_SECRET = & $hex      # 32+ characters; random per session is fine locally (sessions end when it changes)
+$env:MFA_ENCRYPTION_KEY  = & $hex      # 64 hex characters; local throwaway, never reuse a real key
 $env:PSYCHOLOGIST_MFA_MODE = "password_only"
 $env:PATIENT_REGISTRATION_ENABLED = "false"
 $env:CLINICAL_ACCESS_ENABLED = "false"
