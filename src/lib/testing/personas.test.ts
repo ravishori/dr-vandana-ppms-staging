@@ -25,9 +25,9 @@ describe("QA-Foundation Q1 shared personas", () => {
     assert.match(world.staff.password, /^Tc-/);
   });
 
-  it("staff holds no permissions and cannot reach practice configuration", async () => {
+  it("staff holds only the two front-desk permissions and cannot reach practice configuration", async () => {
     world = await createQaWorld();
-    assert.deepEqual(world.staff.principal.permissions, []);
+    assert.deepEqual([...world.staff.principal.permissions].sort(), ["VIEW_FRONTDESK_APPOINTMENTS", "VIEW_MESSAGE_STATUS"]);
     const result = await getAvailabilityConfig(world.ctx, world.staff.principal);
     assert.equal(result.ok, false);
   });

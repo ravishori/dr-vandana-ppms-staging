@@ -24,8 +24,20 @@ Evidence date: 2026-12-07. Inventory taken from `src/app/**/route.ts` and every 
 | `src/app/psychologist/practice/notifications/actions.ts` | `runNotificationsNowAction` | practice session | none (no input) | IMPLEMENTED | `src/lib/notifications/appointment-communication*.test.ts` |
 | `src/app/psychologist/practice/errors/actions.ts` | `updateErrorAction` | practice session + `VIEW_AUDIT_LOGS` | status enum, note sanitised to 500 characters | IMPLEMENTED | `observability.test.ts` |
 
+| `src/app/internal-auth/actions.ts` | `internalLoginAction`, `internalLogoutAction`, `internalStartMfaEnrollmentAction`, `internalConfirmMfaEnrollmentAction`, `internalVerifyMfaAction`, `internalChangePasswordAction` | credentials; the **role comes from the portal argument**, never from the form; a session cookie per portal | zod-free typed inputs, shared rate limits, no remember-me | IMPLEMENTED | `internal-auth.test.ts`, `edge-protection.test.ts` |
+| `src/app/internal-auth/manage-actions.ts` | `createAccountAction`, `setAccountStatusAction`, `resetAccountPasswordAction`, `updateErrorStatusAction`, `setRolePermissionAction`, `updateSettingAction` | internal portal session with completed MFA and the named permission (`MANAGE_ADMIN_ACCOUNTS` or `MANAGE_STAFF_ACCOUNTS`, `RESOLVE_ERRORS`, `MANAGE_ROLES`, `MANAGE_SYSTEM_SETTINGS`); the service re-checks authority over the target | role and key allow-lists, bounded integers, notes capped at 500 | IMPLEMENTED | `accounts.test.ts`, `rbac.test.ts`, `security-guards.test.ts` |
+
 ## 3. Pages that gate on the server
 `/psychologist/practice/**` (dashboard, appointments + calendar, patients, availability, messages, errors, settings, change-password, MFA) call `requireAuthorizedPracticeSession()`; `/patient/**` validate the patient session. Edge middleware only checks that a session cookie exists.
+
+Internal portals (every page body in `src/components/internal/pages.tsx` starts with `requireInternalSession(portal, permission)`; a refused account gets 404 or the login redirect):
+
+| Portal | Pages | Permission |
+|---|---|---|
+| `/super-admin` | `/` dashboard, `/accounts`, `/roles`, `/settings`, `/errors`, `/errors/[id]`, `/security`, `/activity`, `/health` | `VIEW_SYSTEM_HEALTH`, `MANAGE_STAFF_ACCOUNTS`, `MANAGE_ROLES`, `MANAGE_SYSTEM_SETTINGS`, `VIEW_ERRORS`, `VIEW_SECURITY_LOGS`, `VIEW_ADMIN_ACTIVITY` |
+| `/admin` | `/` dashboard, `/errors`, `/errors/[id]`, `/appointments`, `/messages`, `/reports`, `/accounts`, `/health` | `VIEW_SYSTEM_HEALTH`, `VIEW_ERRORS`, `VIEW_ALL_APPOINTMENTS`, `VIEW_MESSAGE_STATUS`, `VIEW_REPORTS`, `MANAGE_STAFF_ACCOUNTS` |
+| `/staff` | `/` front-desk list | `VIEW_FRONTDESK_APPOINTMENTS` |
+| each portal | `/login`, `/mfa`, `/change-password` | public login; MFA and password pages need that portal's own session |
 
 ## 4. Missing or planned
 No health-check endpoint; no REST/OpenAPI; no administrator endpoints; no enquiry endpoints (Modules A and B, planned); no scheduler endpoint for notifications (deliberately: hosting of the worker is an open owner decision).

@@ -6,7 +6,7 @@
  * Permission boundaries these personas must reflect (approved design):
  *  - PSYCHOLOGIST: practice and availability management; clinical permissions are not granted in this release.
  *  - SUPER_ADMIN ("administrator"): governed by the existing SUPER_ADMIN grants; no clinical access.
- *  - STAFF: reserved operational role with NO permissions and no practice login path in Phase 1.
+ *  - STAFF: front-desk role with two read permissions (DEC-026); no practice login path.
  *  - PATIENT: own data only.
  *  - Anonymous public submitter: no principal at all.
  */

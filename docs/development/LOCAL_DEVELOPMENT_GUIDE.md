@@ -78,7 +78,7 @@ npm run qa:seed
 
 Verified output ends with `Local migration applied to ppms_local_dev on 127.0.0.1:54337.` and `SCHEMA PASS`, then `Synthetic accounts ready (local only).` and `Credentials written to ...\.qa-credentials.local.json (git-ignored). The password is not printed.` The default runner applies the identity and appointment migrations (0001 to 0008, 0013). The enquiry migrations (0009 to 0012) are applied only with `MIGRATE_ENQUIRY=true` and are not needed for the portal. The migrate command refuses any database that is not a loopback `ppms_local_*` database on a non-5432 port.
 
-Test accounts are described in `docs/security/USER_ROLES_AND_PERMISSIONS.md` (section "Local test accounts").
+Test accounts are described in `docs/security/USER_ROLES_AND_PERMISSIONS.md` (section 5, "Local test accounts and how to create administrators"). `qa:seed` now also creates `superadmin001`, `admin001` and `staff001` (reserved `.invalid` addresses), each with its **own** generated password stored under `internalPasswords` in `.qa-credentials.local.json` (git-ignored; never printed). Internal portals: `/super-admin/login`, `/admin/login`, `/staff/login`. Each account must enrol an authenticator (2-step verification) at first sign-in: the page shows a key to add to any authenticator app, then asks for a code. The default migration runner also applies `0014_admin_rbac.sql`.
 
 ## 3. Normal daily startup
 

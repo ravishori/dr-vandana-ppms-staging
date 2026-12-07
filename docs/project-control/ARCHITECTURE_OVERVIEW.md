@@ -7,12 +7,12 @@ One **Next.js 16.3 / React 19.2 / TypeScript 5** application (App Router, Server
 
 | Layer | Where | Notes |
 |---|---|---|
-| Edge middleware | `src/middleware.ts` | cookie-presence redirects for `/patient/*` and `/psychologist/*`; `/super-admin/*` answers 404; adds a **correlation ID** to every matched request (also `/api/internal/*`). It is not the authorization layer. |
+| Edge middleware | `src/middleware.ts` | cookie-presence redirects for `/patient/*` and `/psychologist/*`; `/super-admin`, `/admin` and `/staff` each need their own session cookie (login pages public); adds a **correlation ID** to every matched request (also `/api/internal/*`). It is not the authorization layer. |
 | Pages (RSC) | `src/app/**/page.tsx` | server-rendered; practice pages call `requireAuthorizedPracticeSession()` |
 | Server Actions | `src/app/**/actions.ts` (`"use server"`) | the application's "API": same-origin POSTs; each re-validates the session and authorises on the server |
 | Route handlers | `src/app/api/ai/ask`, `src/app/api/internal/errors` | the only HTTP endpoints; see `API_ENDPOINT_REGISTRY.md` |
 | Services | `src/lib/identity`, `appointments`, `notifications`, `practice`, `observability`, `enquiry` | no framework imports in the service layer so it is unit-testable |
-| Data | PostgreSQL via Drizzle; SQL migrations in `drizzle/` | 13 numbered migrations, each with a `.down.sql`; schema definitions in `src/lib/*/schema.ts` |
+| Data | PostgreSQL via Drizzle; SQL migrations in `drizzle/` | 14 numbered migrations, each with a `.down.sql`; schema definitions in `src/lib/*/schema.ts` |
 
 ## 2. Main flows
 - **Sign-in**: login action → identity service (scrypt password check, rate limits) → database session (token hash stored, cookie `drv_practice_session` or `drv_patient_session`) → `requireAuthorizedPracticeSession()` on every practice page/action (session, MFA state, forced password change, role, `MANAGE_APPOINTMENT_SETTINGS`).
@@ -44,6 +44,14 @@ browser (window error / unhandled rejection / error boundary) ──POST /api/in
 - **Retention**: files 14 days by default (`LOG_RETENTION_DAYS`), database rows by `npm run errors:purge` (proposed 90/365 days, owner approval pending).
 - **Viewing**: Errors page in the practice portal (filters, detail, resolution), restricted to a psychologist holding `VIEW_AUDIT_LOGS`.
 - **Limits**: the correlation ID is created in middleware for portal and internal routes only (public pages are deliberately not matched); it is stored with error rows but not yet attached to audit or notification rows.
+
+## 4a. Administrative access (RBAC, added 2026-12-07, DEC-026)
+- **Roles and permissions are data** (`roles`, `permissions`, `role_permissions`, migration 0014 adds ADMIN, twelve permissions and `system_settings`). `loadPrincipal` loads them per request; nothing is cached in the cookie.
+- **Three portals, three cookies**: `/super-admin`, `/admin`, `/staff`. `src/lib/internal/portals.ts` maps a portal to its role and cookie; the role never comes from the browser. `src/lib/internal/session.ts` (`loadInternalSession`, `requireInternalSession`) is the single gate: database session, ACTIVE account, role, completed MFA, no forced password change, then the permission.
+- **Layers**: pages (`src/app/<portal>/**/page.tsx`) are thin wrappers around the body components in `src/components/internal/pages.tsx`; mutations are Server Actions in `src/app/internal-auth/manage-actions.ts`; the logic and the second permission check live in `src/lib/internal/` (`accounts.ts`, `roles.ts`, `settings.ts`, `monitoring.ts`). Pages never query tables directly (a static test enforces it).
+- **Reuse**: sessions, scrypt hashing, TOTP and recovery codes, the rate limiter, the audit writer, `provisionPrivilegedUser`, the error store and the notification tables are the existing components; the practice (psychologist) portal is untouched.
+- **Sessions**: every internal role uses the short policy (15 min idle, 4 h absolute, no remember-me) from `ttlForRoles`.
+- **Error monitoring**: SUPER_ADMIN reads everything; ADMIN reads rows with stack, raw metadata and exception type removed (`restrictErrorRow`); STAFF has no access. Resolution is audited.
 
 ## 5. Dependencies and constraints
 Dependencies are listed in `package.json`; no Docker, no background daemon. Approved constraints: no paid services, no production deployment or data, synthetic data only, enquiry storage off, Module C deferred (`DECISION_REGISTER.md`).

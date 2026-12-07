@@ -73,10 +73,10 @@ describe("preserved authentication protections", () => {
     assert.deepEqual(importers, []);
   });
 
-  it("serves no super-admin pages, and psychologist pages only under /psychologist/practice", () => {
+  it("serves psychologist pages only under /psychologist/practice (super-admin pages now exist and are guarded by the TC-RBAC static tests)", () => {
     const servable = walk(join(ROOT, "src", "app"))
       .map((f) => f.slice(ROOT.length).split("\\").join("/"))
-      .filter((f) => /^\/src\/app\/(psychologist|super-admin)\//.test(f))
+      .filter((f) => /^\/src\/app\/psychologist\//.test(f))
       .filter((f) => /\/(page|route)\.(ts|tsx)$/.test(f));
     assert.ok(servable.length >= 1, "guards against a vacuous check");
     assert.deepEqual(
