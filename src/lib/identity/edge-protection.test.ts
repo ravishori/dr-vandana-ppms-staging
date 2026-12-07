@@ -123,7 +123,7 @@ describe("edge protection: legacy and disabled areas", () => {
     }
   });
 
-  it("internal portals: the login page is public, everything else needs that portal's OWN cookie, and no other cookie is accepted", () => {
+  it("[TC-RBAC-036] internal portals: the login page is public, everything else needs that portal's OWN cookie, and no other cookie is accepted", () => {
     const portals = [
       { prefix: "/super-admin", cookie: SUPER_ADMIN_SESSION_COOKIE },
       { prefix: "/admin", cookie: ADMIN_SESSION_COOKIE },

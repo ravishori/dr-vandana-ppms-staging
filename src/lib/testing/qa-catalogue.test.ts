@@ -45,6 +45,7 @@ function makeSourceRepo(sha?: string) {
   writeFileSync(join(dir, "docs/qa/test-cases/appointments.md"), HEADER);
   writeFileSync(join(dir, "docs/qa/test-cases/notifications.md"), HEADER);
   writeFileSync(join(dir, "docs/qa/test-cases/observability.md"), HEADER);
+  writeFileSync(join(dir, "docs/qa/test-cases/rbac.md"), HEADER);
   writeFileSync(join(dir, "docs/qa/test-cases/enquiry.md"), `${HEADER}| TC-ENQ-001 | F | planned sample | - | FUNCTIONAL | PLANNED | - | PLANNED | - | - | - |\n`);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "second");

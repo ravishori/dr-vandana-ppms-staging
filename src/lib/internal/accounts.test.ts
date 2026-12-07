@@ -64,7 +64,7 @@ describe("internal account management (RBAC)", () => {
     return rows.at(-1);
   }
 
-  it("default grants: ADMIN has no security-log or admin-management permission; STAFF has no admin permission", () => {
+  it("[TC-RBAC-001] default grants: ADMIN has no security-log or admin-management permission; STAFF has no admin permission", () => {
     assert.ok(!principals.admin.permissions.includes("VIEW_SECURITY_LOGS"));
     assert.ok(!principals.admin.permissions.includes("MANAGE_ADMIN_ACCOUNTS"));
     assert.ok(principals.admin.permissions.includes("MANAGE_STAFF_ACCOUNTS"));
@@ -83,7 +83,7 @@ describe("internal account management (RBAC)", () => {
     );
   });
 
-  it("SUPER_ADMIN creates an ADMIN with a forced-change temporary password", async () => {
+  it("[TC-RBAC-002] SUPER_ADMIN creates an ADMIN with a forced-change temporary password", async () => {
     const result = await createInternalAccount(w.ctx, principals.super, {
       role: "ADMIN",
       email: "a2@example.test",
@@ -97,12 +97,12 @@ describe("internal account management (RBAC)", () => {
       .where(eq(users.id, result.userId));
     assert.equal(row.mustChangePassword, true);
     assert.notEqual(row.passwordHash, result.temporaryPassword);
-    const audit = await lastAudit("INTERNAL_ACCOUNT_CREATED");
+    const audit = await lastAudit("[TC-RBAC-003] INTERNAL_ACCOUNT_CREATED");
     assert.equal(audit?.result, "SUCCESS");
     assert.ok(!JSON.stringify(audit).includes(result.temporaryPassword));
   });
 
-  it("ADMIN cannot create an ADMIN or SUPER_ADMIN (privilege escalation) and the attempt is audited", async () => {
+  it("[TC-RBAC-004] ADMIN cannot create an ADMIN or SUPER_ADMIN (privilege escalation) and the attempt is audited", async () => {
     for (const role of ["ADMIN", "SUPER_ADMIN", "PSYCHOLOGIST"]) {
       const result = await createInternalAccount(w.ctx, principals.admin, {
         role,
@@ -111,7 +111,7 @@ describe("internal account management (RBAC)", () => {
       });
       assert.equal(result.ok, false, role);
     }
-    const audit = await lastAudit("INTERNAL_ACCOUNT_CREATE");
+    const audit = await lastAudit("[TC-RBAC-005] INTERNAL_ACCOUNT_CREATE");
     assert.equal(audit?.result, "DENIED");
     const rows = await w.ctx.db
       .select()
@@ -120,7 +120,7 @@ describe("internal account management (RBAC)", () => {
     assert.equal(rows.length, 0);
   });
 
-  it("SUPER_ADMIN accounts can never be created through the service, even by a SUPER_ADMIN", async () => {
+  it("[TC-RBAC-006] SUPER_ADMIN accounts can never be created through the service, even by a SUPER_ADMIN", async () => {
     const result = await createInternalAccount(w.ctx, principals.super, {
       role: "SUPER_ADMIN",
       email: "s2@example.test",
@@ -129,7 +129,7 @@ describe("internal account management (RBAC)", () => {
     assert.equal(result.ok, false);
   });
 
-  it("ADMIN creates STAFF; STAFF and PSYCHOLOGIST cannot create anything", async () => {
+  it("[TC-RBAC-007] ADMIN creates STAFF; STAFF and PSYCHOLOGIST cannot create anything", async () => {
     const created = await createInternalAccount(w.ctx, principals.admin, {
       role: "STAFF",
       email: "s3@example.test",
@@ -146,7 +146,7 @@ describe("internal account management (RBAC)", () => {
     }
   });
 
-  it("an actor without a completed MFA step cannot manage accounts", async () => {
+  it("[TC-RBAC-008] an actor without a completed MFA step cannot manage accounts", async () => {
     const noMfa = await principalFor(ids.super, false);
     const result = await createInternalAccount(w.ctx, noMfa, {
       role: "STAFF",
@@ -157,7 +157,7 @@ describe("internal account management (RBAC)", () => {
     assert.deepEqual(await listInternalAccounts(w.ctx, noMfa), []);
   });
 
-  it("duplicate email gives a generic refusal", async () => {
+  it("[TC-RBAC-009] duplicate email gives a generic refusal", async () => {
     const result = await createInternalAccount(w.ctx, principals.super, {
       role: "STAFF",
       email: "STAFF@example.test",
@@ -169,7 +169,7 @@ describe("internal account management (RBAC)", () => {
     });
   });
 
-  it("ADMIN cannot suspend or reset an ADMIN, a SUPER_ADMIN, a PSYCHOLOGIST or themselves", async () => {
+  it("[TC-RBAC-010] ADMIN cannot suspend or reset an ADMIN, a SUPER_ADMIN, a PSYCHOLOGIST or themselves", async () => {
     for (const key of ["super", "admin", "psy"]) {
       assert.equal(
         (
@@ -197,7 +197,7 @@ describe("internal account management (RBAC)", () => {
     assert.equal(row.status, "ACTIVE");
   });
 
-  it("SUPER_ADMIN cannot suspend a SUPER_ADMIN or themselves; can suspend an ADMIN", async () => {
+  it("[TC-RBAC-011] SUPER_ADMIN cannot suspend a SUPER_ADMIN or themselves; can suspend an ADMIN", async () => {
     assert.equal(
       (
         await setInternalAccountStatus(

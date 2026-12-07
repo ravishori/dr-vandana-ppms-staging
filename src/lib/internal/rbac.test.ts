@@ -89,7 +89,7 @@ describe("RBAC: monitoring, roles and settings are enforced on the server", () =
   });
   after(async () => w.close());
 
-  it("error monitoring: STAFF and PSYCHOLOGIST are refused; ADMIN sees rows without technical details; SUPER_ADMIN sees everything", async () => {
+  it("[TC-RBAC-012] error monitoring: STAFF and PSYCHOLOGIST are refused; ADMIN sees rows without technical details; SUPER_ADMIN sees everything", async () => {
     for (const key of ["staff", "psy"]) {
       assert.equal((await listErrorsFor(w.ctx, p[key], {})).ok, false, key);
       assert.equal((await getErrorFor(w.ctx, p[key], errorId)).ok, false, key);
@@ -117,7 +117,7 @@ describe("RBAC: monitoring, roles and settings are enforced on the server", () =
     );
   });
 
-  it("an actor without completed MFA is refused everywhere", async () => {
+  it("[TC-RBAC-013] an actor without completed MFA is refused everywhere", async () => {
     const noMfa = { ...p.super, mfaCompleted: false };
     assert.equal((await listErrorsFor(w.ctx, noMfa, {})).ok, false);
     assert.equal((await getSystemDashboard(w.ctx, noMfa)).ok, false);
@@ -127,7 +127,7 @@ describe("RBAC: monitoring, roles and settings are enforced on the server", () =
     assert.equal((await listErrorsFor(w.ctx, null, {})).ok, false);
   });
 
-  it("ADMIN can resolve an error and the change is audited; STAFF cannot and the attempt is audited", async () => {
+  it("[TC-RBAC-014] ADMIN can resolve an error and the change is audited; STAFF cannot and the attempt is audited", async () => {
     const denied = await resolveErrorFor(w.ctx, p.staff, {
       id: errorId,
       status: "RESOLVED",
@@ -164,7 +164,7 @@ describe("RBAC: monitoring, roles and settings are enforced on the server", () =
     );
   });
 
-  it("security logs, admin activity, roles and settings are SUPER_ADMIN only", async () => {
+  it("[TC-RBAC-015] security logs, admin activity, roles and settings are SUPER_ADMIN only", async () => {
     for (const key of ["admin", "staff", "psy"]) {
       assert.equal(
         (await getSecurityLog(w.ctx, p[key], {})).ok,
@@ -205,7 +205,7 @@ describe("RBAC: monitoring, roles and settings are enforced on the server", () =
     assert.equal((await getAdminActivity(w.ctx, p.super, {})).ok, true);
   });
 
-  it("system health, dashboard, reports and appointments: ADMIN and SUPER_ADMIN yes, STAFF no", async () => {
+  it("[TC-RBAC-016] system health, dashboard, reports and appointments: ADMIN and SUPER_ADMIN yes, STAFF no", async () => {
     for (const key of ["super", "admin"]) {
       assert.equal((await getSystemDashboard(w.ctx, p[key])).ok, true, key);
       assert.equal(
@@ -233,7 +233,7 @@ describe("RBAC: monitoring, roles and settings are enforced on the server", () =
     assert.ok(!JSON.stringify(health).toLowerCase().includes("password"));
   });
 
-  it("front desk: STAFF and above hold the permission; PSYCHOLOGIST does not; the admin appointment list never carries a patient name", async () => {
+  it("[TC-RBAC-017] front desk: STAFF and above hold the permission; PSYCHOLOGIST does not; the admin appointment list never carries a patient name", async () => {
     assert.equal((await listFrontDeskAppointments(w.ctx, p.staff)).ok, true);
     assert.equal((await listFrontDeskAppointments(w.ctx, p.psy)).ok, false);
     const list = await listAppointmentsForAdmin(w.ctx, p.admin, {});
@@ -249,7 +249,7 @@ describe("RBAC: monitoring, roles and settings are enforced on the server", () =
         ]);
   });
 
-  it("role editing: SUPER_ADMIN can change ADMIN/STAFF within the grantable list; escalation attempts are refused and audited", async () => {
+  it("[TC-RBAC-018] role editing: SUPER_ADMIN can change ADMIN/STAFF within the grantable list; escalation attempts are refused and audited", async () => {
     const before = await getRoleMatrix(w.ctx, p.super);
     assert.ok(before.ok);
     assert.equal(
@@ -323,7 +323,7 @@ describe("RBAC: monitoring, roles and settings are enforced on the server", () =
       );
   });
 
-  it("settings: only listed keys, bounded integers, audited; saved values are read back", async () => {
+  it("[TC-RBAC-019] settings: only listed keys, bounded integers, audited; saved values are read back", async () => {
     assert.equal(
       (
         await updateSetting(w.ctx, p.super, {

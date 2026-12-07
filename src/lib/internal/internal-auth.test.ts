@@ -34,7 +34,7 @@ describe("internal roles: secure sessions and mandatory MFA", () => {
   });
   after(async () => w.close());
 
-  it("every internal role gets the strict short session policy, with or without remember-me; patients keep their own", () => {
+  it("[TC-RBAC-020] every internal role gets the strict short session policy, with or without remember-me; patients keep their own", () => {
     const strict = ttlForRoles(w.ctx, ["SUPER_ADMIN"]);
     for (const role of ["SUPER_ADMIN", "ADMIN", "STAFF"] as const) {
       assert.deepEqual(ttlForRoles(w.ctx, [role]), strict, role);
@@ -47,7 +47,7 @@ describe("internal roles: secure sessions and mandatory MFA", () => {
     assert.ok(ttlForRoles(w.ctx, ["PATIENT"]).idleMs > strict.idleMs);
   });
 
-  it("ADMIN and STAFF can enrol an authenticator; a patient-only user cannot", async () => {
+  it("[TC-RBAC-021] ADMIN and STAFF can enrol an authenticator; a patient-only user cannot", async () => {
     for (const role of ["ADMIN", "STAFF", "SUPER_ADMIN"]) {
       const result = await beginMfaEnrollment(w.ctx, { userId: ids[role] });
       assert.equal(result.ok, true, role);
@@ -58,7 +58,7 @@ describe("internal roles: secure sessions and mandatory MFA", () => {
     assert.equal(none.ok, false);
   });
 
-  it("sign-in always starts at the MFA step and a remember-me request is ignored for internal roles", async () => {
+  it("[TC-RBAC-022] sign-in always starts at the MFA step and a remember-me request is ignored for internal roles", async () => {
     for (const role of ["ADMIN", "STAFF", "SUPER_ADMIN"] as const) {
       const result = await loginWithPassword(w.ctx, {
         email: `${role.toLowerCase()}@example.test`,
@@ -89,7 +89,7 @@ describe("internal roles: secure sessions and mandatory MFA", () => {
     }
   });
 
-  it("a role cannot sign in to another role's portal", async () => {
+  it("[TC-RBAC-023] a role cannot sign in to another role's portal", async () => {
     const wrong = await loginWithPassword(w.ctx, {
       email: "staff@example.test",
       password: PASSWORD,
