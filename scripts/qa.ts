@@ -21,7 +21,11 @@ const ACCOUNTS = [
   { role: "PSYCHOLOGIST", email: "psychologist001@example.invalid" },
   { role: "PATIENT", email: "patient001@example.invalid" },
   { role: "PATIENT", email: "patient002@example.invalid" },
+  { role: "SUPER_ADMIN", email: "superadmin001@example.invalid" },
+  { role: "ADMIN", email: "admin001@example.invalid" },
+  { role: "STAFF", email: "staff001@example.invalid" },
 ];
+const INTERNAL_ROLES = ["SUPER_ADMIN", "ADMIN", "STAFF"] as const;
 
 function requireLocalTarget(): string {
   if (process.env.APP_ENVIRONMENT !== "local") {
@@ -39,9 +43,10 @@ function requireLocalTarget(): string {
 function seed(): void {
   requireLocalTarget();
   const password = generateLocalQaPassword();
+  const internalPasswords = Object.fromEntries(INTERNAL_ROLES.map((role) => [role, generateLocalQaPassword()]));
   const result = spawnSync(process.execPath, ["--import", "tsx", join("scripts", "seed-local-acceptance.ts")], {
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...process.env, LOCAL_ACCEPTANCE_PASSWORD: password },
+    env: { ...process.env, LOCAL_ACCEPTANCE_PASSWORD: password, LOCAL_INTERNAL_PASSWORDS: JSON.stringify(internalPasswords) },
   });
   if (result.status !== 0) {
     console.error("qa:seed failed; no credentials file was written.");
@@ -49,7 +54,7 @@ function seed(): void {
   }
   writeFileSync(
     FILE,
-    JSON.stringify({ generatedAt: new Date().toISOString(), password, accounts: ACCOUNTS }, null, 2),
+    JSON.stringify({ generatedAt: new Date().toISOString(), password, internalPasswords, accounts: ACCOUNTS }, null, 2),
     { mode: 0o600 },
   );
   console.info(`Credentials written to ${FILE} (git-ignored). The password is not printed.`);

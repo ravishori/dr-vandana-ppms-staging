@@ -1,17 +1,28 @@
 import { cookies } from "next/headers";
 
 import {
+  ADMIN_SESSION_COOKIE,
   PATIENT_SESSION_COOKIE,
   PRACTICE_SESSION_COOKIE,
+  STAFF_SESSION_COOKIE,
+  SUPER_ADMIN_SESSION_COOKIE,
 } from "@/lib/identity/constants";
 import type { IdentityContext } from "@/lib/identity/context";
 import { sessionCookieOptions } from "@/lib/identity/sessions";
 
 /** Patients and psychologists use different cookies; each area reads only its own. */
-export type SessionCookieKind = "patient" | "practice";
+export type SessionCookieKind = "patient" | "practice" | "superadmin" | "admin" | "staff";
+
+const COOKIE_NAMES: Record<SessionCookieKind, string> = {
+  patient: PATIENT_SESSION_COOKIE,
+  practice: PRACTICE_SESSION_COOKIE,
+  superadmin: SUPER_ADMIN_SESSION_COOKIE,
+  admin: ADMIN_SESSION_COOKIE,
+  staff: STAFF_SESSION_COOKIE,
+};
 
 export function sessionCookieNameFor(kind: SessionCookieKind): string {
-  return kind === "patient" ? PATIENT_SESSION_COOKIE : PRACTICE_SESSION_COOKIE;
+  return COOKIE_NAMES[kind];
 }
 
 /**

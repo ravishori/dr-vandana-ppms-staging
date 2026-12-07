@@ -880,7 +880,8 @@ describe("phase 1 identity foundation", () => {
         return;
       }
       const staffPrincipal = await principalForSession(w, staffLogin.token);
-      assert.equal(staffPrincipal.permissions.length, 0);
+      // STAFF holds only the front-desk permissions (DEC-023); no management, configuration or monitoring permission.
+      assert.deepEqual([...staffPrincipal.permissions].sort(), ["VIEW_FRONTDESK_APPOINTMENTS", "VIEW_MESSAGE_STATUS"]);
       assert.equal(
         authorizationService.canAccess(staffPrincipal, {
           permission: "MANAGE_USERS",

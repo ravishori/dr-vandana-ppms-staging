@@ -74,6 +74,7 @@ export const MIGRATION_MANIFEST: readonly { file: string; owner: MigrationOwner 
   { file: "0011_s2a_audit_metadata_identity_hardening.sql", owner: "enquiry" },
   { file: "0012_s2a_history_insert_guard_owner.sql", owner: "enquiry" },
   { file: "0013_error_events.sql", owner: "identity" },
+  { file: "0014_admin_rbac.sql", owner: "identity" },
 ];
 
 export const DEFAULT_RUNNER_OWNERS: readonly MigrationOwner[] = ["identity", "appointments"];

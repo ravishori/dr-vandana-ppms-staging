@@ -9,6 +9,7 @@ export type UserStatus = (typeof USER_STATUSES)[number];
 
 export const ROLES = [
   "SUPER_ADMIN",
+  "ADMIN",
   "PSYCHOLOGIST",
   "STAFF",
   "PATIENT",
@@ -37,16 +38,67 @@ export const CLINICAL_PERMISSIONS = [
   "MANAGE_CLINICAL_DOCUMENTS",
 ] as const;
 
+/**
+ * Administrative permissions (migration 0014). Kept to what the portals actually enforce; the ten practice permissions above
+ * are reused where their meaning already fits (MANAGE_ROLES for grant changes, MANAGE_SYSTEM_SETTINGS for configuration).
+ */
+export const ADMIN_PERMISSIONS = [
+  "VIEW_ERRORS",
+  "RESOLVE_ERRORS",
+  "VIEW_ERROR_TECHNICAL_DETAILS",
+  "VIEW_SECURITY_LOGS",
+  "VIEW_ADMIN_ACTIVITY",
+  "VIEW_SYSTEM_HEALTH",
+  "VIEW_REPORTS",
+  "VIEW_ALL_APPOINTMENTS",
+  "VIEW_MESSAGE_STATUS",
+  "MANAGE_STAFF_ACCOUNTS",
+  "MANAGE_ADMIN_ACCOUNTS",
+  "VIEW_FRONTDESK_APPOINTMENTS",
+] as const;
+
+export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
+
 export type PracticePermission = (typeof PRACTICE_PERMISSIONS)[number];
 export type ClinicalPermission = (typeof CLINICAL_PERMISSIONS)[number];
-export type PermissionName = PracticePermission | ClinicalPermission;
+export type PermissionName = PracticePermission | AdminPermission | ClinicalPermission;
+
+/** Internal (non-patient, non-psychologist) roles and the portal each one signs in to. */
+export const INTERNAL_ROLES = ["SUPER_ADMIN", "ADMIN", "STAFF"] as const;
+export type InternalRole = (typeof INTERNAL_ROLES)[number];
+export const PORTAL_BY_ROLE: Record<InternalRole, "super-admin" | "admin" | "staff"> = {
+  SUPER_ADMIN: "super-admin",
+  ADMIN: "admin",
+  STAFF: "staff",
+};
+
+/** Permissions a SUPER_ADMIN may grant to each role (never SUPER_ADMIN-only powers, never clinical, never anything to STAFF beyond front desk). */
+export const GRANTABLE_PERMISSIONS: Record<"ADMIN" | "STAFF", readonly PermissionName[]> = {
+  ADMIN: [
+    "VIEW_ERRORS",
+    "RESOLVE_ERRORS",
+    "VIEW_ERROR_TECHNICAL_DETAILS",
+    "VIEW_SYSTEM_HEALTH",
+    "VIEW_REPORTS",
+    "VIEW_ALL_APPOINTMENTS",
+    "VIEW_MESSAGE_STATUS",
+    "MANAGE_STAFF_ACCOUNTS",
+  ],
+  STAFF: ["VIEW_FRONTDESK_APPOINTMENTS", "VIEW_MESSAGE_STATUS"],
+};
 
 export const MFA_REQUIRED_ROLES: readonly RoleName[] = [
   "SUPER_ADMIN",
+  "ADMIN",
+  "STAFF",
   "PSYCHOLOGIST",
 ];
 
 export const PRACTICE_SESSION_COOKIE = "drv_practice_session";
+/** One cookie per internal portal so a session of one portal is never accepted by another. */
+export const SUPER_ADMIN_SESSION_COOKIE = "drv_superadmin_session";
+export const ADMIN_SESSION_COOKIE = "drv_admin_session";
+export const STAFF_SESSION_COOKIE = "drv_staff_session";
 /** Separate cookie for patients so a patient and a psychologist session can never be confused. */
 export const PATIENT_SESSION_COOKIE = "drv_patient_session";
 

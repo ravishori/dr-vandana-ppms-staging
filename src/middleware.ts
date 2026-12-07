@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { PATIENT_SESSION_COOKIE, PRACTICE_SESSION_COOKIE } from "@/lib/identity/constants";
+import {
+  ADMIN_SESSION_COOKIE,
+  PATIENT_SESSION_COOKIE,
+  PRACTICE_SESSION_COOKIE,
+  STAFF_SESSION_COOKIE,
+  SUPER_ADMIN_SESSION_COOKIE,
+} from "@/lib/identity/constants";
 import { acceptCorrelationId } from "@/lib/observability/error-redaction";
 
 /**
@@ -17,7 +23,7 @@ import { acceptCorrelationId } from "@/lib/observability/error-redaction";
  * - other /psychologist/*   legacy question-portal and crisis routes are not part of this
  *                           application; the legacy cookie grants nothing and the request is
  *                           sent to the practice login.
- * - /super-admin/*          disabled until its purpose is approved: answered with 404.
+ * - /super-admin, /admin, /staff   internal portals: the login page passes; everything else needs that portal's own cookie.
  * Public site routes are not matched at all (see `config.matcher`).
  */
 const PATIENT_PUBLIC_PREFIXES = [
@@ -34,8 +40,12 @@ const PRACTICE_PUBLIC_PATHS = [
   "/psychologist/practice/forgot-password",
 ];
 
-/** /super-admin is outside the initial integration; flip only by an approved change. */
-const SUPER_ADMIN_ROUTES_ENABLED = false;
+/** Internal portals (RBAC phase): each has its own session cookie and a public login page; everything else needs the cookie. */
+const INTERNAL_PORTALS = [
+  { prefix: "/super-admin", cookie: SUPER_ADMIN_SESSION_COOKIE },
+  { prefix: "/admin", cookie: ADMIN_SESSION_COOKIE },
+  { prefix: "/staff", cookie: STAFF_SESSION_COOKIE },
+] as const;
 
 function withPrivateHeaders(response: NextResponse): NextResponse {
   response.headers.set("X-Robots-Tag", "noindex, nofollow");
@@ -88,11 +98,16 @@ function route(request: NextRequest): NextResponse {
     return nextPrivate();
   }
 
-  if (pathname === "/super-admin" || pathname.startsWith("/super-admin/")) {
-    if (!SUPER_ADMIN_ROUTES_ENABLED) {
-      return withPrivateHeaders(new NextResponse(null, { status: 404 }));
+  for (const portal of INTERNAL_PORTALS) {
+    if (pathname === portal.prefix || pathname.startsWith(`${portal.prefix}/`)) {
+      if (pathname === `${portal.prefix}/login`) {
+        return nextPrivate();
+      }
+      if (!request.cookies.get(portal.cookie)?.value) {
+        return redirectPrivate(`${portal.prefix}/login`, request);
+      }
+      return nextPrivate();
     }
-    return nextPrivate();
   }
 
   if (pathname === "/psychologist" || pathname.startsWith("/psychologist/")) {
@@ -113,5 +128,5 @@ function route(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ["/psychologist/:path*", "/patient/:path*", "/super-admin/:path*", "/api/internal/:path*"],
+  matcher: ["/psychologist/:path*", "/patient/:path*", "/super-admin/:path*", "/admin/:path*", "/staff/:path*", "/api/internal/:path*"],
 };

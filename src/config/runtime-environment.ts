@@ -147,7 +147,8 @@ export function effectivePsychologistMfaMode(env: Env = process.env): Psychologi
  * Clinical access always requires MFA (it also blocks deferral and stops startup).
  */
 export function isMfaRequiredForRole(role: string, env: Env = process.env): boolean {
-  if (role === "SUPER_ADMIN") {
+  // Mandatory for every internal role, no exemption (decision DEC-022).
+  if (role === "SUPER_ADMIN" || role === "ADMIN" || role === "STAFF") {
     return true;
   }
   if (role === "PSYCHOLOGIST") {

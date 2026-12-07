@@ -7,8 +7,15 @@ import {
 import { isPrivilegedProvisionAllowed } from "@/lib/identity/config";
 import type { IdentityContext } from "@/lib/identity/context";
 import { generatePublicId, generateUuid } from "@/lib/identity/crypto";
-import { isValidEmail, normalizeEmail, normalizeMobile } from "@/lib/identity/normalize";
-import { evaluatePasswordPolicy, evaluateProvisionalPasswordPolicy } from "@/lib/identity/password-policy";
+import {
+  isValidEmail,
+  normalizeEmail,
+  normalizeMobile,
+} from "@/lib/identity/normalize";
+import {
+  evaluatePasswordPolicy,
+  evaluateProvisionalPasswordPolicy,
+} from "@/lib/identity/password-policy";
 import {
   permissions,
   psychologistProfiles,
@@ -17,13 +24,16 @@ import {
   userRoles,
   users,
 } from "@/lib/identity/schema";
-import { authorizationService, type AuthorizationPrincipal } from "@/lib/identity/authorization";
+import {
+  authorizationService,
+  type AuthorizationPrincipal,
+} from "@/lib/identity/authorization";
 import { appendAuditLog } from "@/lib/identity/audit";
 import { hashPassword } from "@/lib/identity/password-hash";
 import { eq } from "drizzle-orm";
 
 export type ProvisionInput = {
-  role: Extract<RoleName, "PSYCHOLOGIST" | "SUPER_ADMIN" | "STAFF">;
+  role: Extract<RoleName, "PSYCHOLOGIST" | "SUPER_ADMIN" | "ADMIN" | "STAFF">;
   email: string;
   password: string;
   displayName: string;
@@ -85,7 +95,7 @@ export async function provisionPrivilegedUser(
   const now = ctx.now();
   const userId = generateUuid();
   const prefix =
-    input.role === "SUPER_ADMIN"
+    input.role === "SUPER_ADMIN" || input.role === "ADMIN"
       ? "ADM"
       : input.role === "PSYCHOLOGIST"
         ? "PSY"
@@ -144,14 +154,17 @@ export async function assignRole(
   ctx: IdentityContext,
   principal: AuthorizationPrincipal | null,
   input: { userId: string; role: RoleName },
-): Promise<{ ok: true } | { ok: false; reason: "unauthenticated" | "forbidden" }> {
+): Promise<
+  { ok: true } | { ok: false; reason: "unauthenticated" | "forbidden" }
+> {
   const decision = authorizationService.canAccess(principal, {
     permission: "MANAGE_ROLES",
   });
   if (!decision.allowed) {
     return {
       ok: false,
-      reason: decision.reason === "unauthenticated" ? "unauthenticated" : "forbidden",
+      reason:
+        decision.reason === "unauthenticated" ? "unauthenticated" : "forbidden",
     };
   }
   if (!principal) {
@@ -188,14 +201,17 @@ export async function grantPermissionToRole(
   ctx: IdentityContext,
   principal: AuthorizationPrincipal | null,
   input: { role: RoleName; permission: PermissionName },
-): Promise<{ ok: true } | { ok: false; reason: "unauthenticated" | "forbidden" }> {
+): Promise<
+  { ok: true } | { ok: false; reason: "unauthenticated" | "forbidden" }
+> {
   const decision = authorizationService.canAccess(principal, {
     permission: "MANAGE_ROLES",
   });
   if (!decision.allowed) {
     return {
       ok: false,
-      reason: decision.reason === "unauthenticated" ? "unauthenticated" : "forbidden",
+      reason:
+        decision.reason === "unauthenticated" ? "unauthenticated" : "forbidden",
     };
   }
   if (

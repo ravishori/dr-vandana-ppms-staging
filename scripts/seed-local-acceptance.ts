@@ -30,6 +30,12 @@ const PATIENTS = [
   { email: "patient002@example.invalid", mobile: "9876500103", name: "Synthetic Patient Two" },
 ];
 
+const INTERNAL = [
+  { role: "SUPER_ADMIN", email: "superadmin001@example.invalid", name: "Synthetic Super Admin" },
+  { role: "ADMIN", email: "admin001@example.invalid", name: "Synthetic Admin" },
+  { role: "STAFF", email: "staff001@example.invalid", name: "Synthetic Staff" },
+] as const;
+
 async function main() {
   if (process.env.APP_ENVIRONMENT !== "local") {
     console.error("seed-local-acceptance runs only with APP_ENVIRONMENT=local.");
@@ -106,6 +112,26 @@ async function main() {
         process.exit(1);
       }
       console.info(`patient: ${patient.email}`);
+    }
+    // Internal accounts: one unique generated password per role (never reuses the shared one).
+    const internalPasswords = JSON.parse(process.env.LOCAL_INTERNAL_PASSWORDS ?? "{}") as Record<string, string>;
+    for (const account of INTERNAL) {
+      const internalPassword = internalPasswords[account.role];
+      if (!internalPassword || internalPassword.length < 12 || internalPassword === password) {
+        console.error(`Set a unique LOCAL_INTERNAL_PASSWORDS entry for ${account.role}.`);
+        process.exit(1);
+      }
+      const created = await provisionPrivilegedUser(ctx, {
+        role: account.role,
+        email: account.email,
+        password: internalPassword,
+        displayName: account.name,
+      });
+      if (!created.ok) {
+        console.error(`${account.role} not created: ${created.message}`);
+        process.exit(1);
+      }
+      console.info(`${account.role.toLowerCase()}: ${account.email}`);
     }
     console.info("Synthetic accounts ready (local only).");
   } finally {

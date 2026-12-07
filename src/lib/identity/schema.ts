@@ -326,3 +326,11 @@ export const identitySchema = {
   auditLogs,
   securityEvents,
 };
+
+/** SUPER_ADMIN-managed operational settings (migration 0014). Never holds secrets. */
+export const systemSettings = pgTable("system_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+});
