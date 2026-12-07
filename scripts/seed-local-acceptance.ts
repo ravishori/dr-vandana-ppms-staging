@@ -14,7 +14,10 @@ import { loadIdentityConfig } from "../src/lib/identity/config";
 import { practiceSchema } from "../src/lib/identity/db";
 import { createMemoryEmailService } from "../src/lib/identity/email-service";
 import { assertLocalDisposableTarget } from "../src/lib/identity/local-target-guard";
-import { createOtpService, createTestOtpProvider } from "../src/lib/identity/otp";
+import {
+  createOtpService,
+  createTestOtpProvider,
+} from "../src/lib/identity/otp";
 import { provisionPrivilegedUser } from "../src/lib/identity/provision";
 import { createMemoryRateLimiter } from "../src/lib/identity/rate-limit";
 import { registerPatient } from "../src/lib/identity/registration";
@@ -24,21 +27,39 @@ import {
   verifyPhoneOtpAndActivate,
 } from "../src/lib/identity/verification";
 
-const PSYCHOLOGIST = { email: "psychologist001@example.invalid", mobile: "9876500101", name: "Synthetic Psychologist" };
+const PSYCHOLOGIST = {
+  email: "psychologist001@example.invalid",
+  mobile: "9876500101",
+  name: "Synthetic Psychologist",
+};
 const PATIENTS = [
-  { email: "patient001@example.invalid", mobile: "9876500102", name: "Synthetic Patient One" },
-  { email: "patient002@example.invalid", mobile: "9876500103", name: "Synthetic Patient Two" },
+  {
+    email: "patient001@example.invalid",
+    mobile: "9876500102",
+    name: "Synthetic Patient One",
+  },
+  {
+    email: "patient002@example.invalid",
+    mobile: "9876500103",
+    name: "Synthetic Patient Two",
+  },
 ];
 
 const INTERNAL = [
-  { role: "SUPER_ADMIN", email: "superadmin001@example.invalid", name: "Synthetic Super Admin" },
+  {
+    role: "SUPER_ADMIN",
+    email: "superadmin001@example.invalid",
+    name: "Synthetic Super Admin",
+  },
   { role: "ADMIN", email: "admin001@example.invalid", name: "Synthetic Admin" },
   { role: "STAFF", email: "staff001@example.invalid", name: "Synthetic Staff" },
 ] as const;
 
 async function main() {
   if (process.env.APP_ENVIRONMENT !== "local") {
-    console.error("seed-local-acceptance runs only with APP_ENVIRONMENT=local.");
+    console.error(
+      "seed-local-acceptance runs only with APP_ENVIRONMENT=local.",
+    );
     process.exit(1);
   }
   const target = assertLocalDisposableTarget(process.env.DATABASE_URL);
@@ -48,7 +69,9 @@ async function main() {
   }
   const password = process.env.LOCAL_ACCEPTANCE_PASSWORD;
   if (!password || password.length < 12) {
-    console.error("Set LOCAL_ACCEPTANCE_PASSWORD (a synthetic password of at least 12 characters).");
+    console.error(
+      "Set LOCAL_ACCEPTANCE_PASSWORD (a synthetic password of at least 12 characters).",
+    );
     process.exit(1);
   }
   const url = process.env.DATABASE_URL as string;
@@ -58,7 +81,8 @@ async function main() {
     const config = loadIdentityConfig({
       nodeEnv: "development",
       sessionSecret: "local-acceptance-seed-secret-0123456789abcdef",
-      mfaEncryptionKey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      mfaEncryptionKey:
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       otpProvider: "test",
       appBaseUrl: "http://localhost:3000",
       registrationEnabled: true,
@@ -68,7 +92,13 @@ async function main() {
     await seedIdentityCatalog(db, new Date());
     const email = createMemoryEmailService();
     const otpProvider = createTestOtpProvider();
-    const base = { db, config, now: () => new Date(), email, rateLimit: createMemoryRateLimiter() };
+    const base = {
+      db,
+      config,
+      now: () => new Date(),
+      email,
+      rateLimit: createMemoryRateLimiter(),
+    };
     const ctx = { ...base, otp: createOtpService(base, otpProvider) };
 
     const psychologist = await provisionPrivilegedUser(ctx, {
@@ -101,24 +131,47 @@ async function main() {
       }
       const last = email.messages.at(-1)?.text ?? "";
       const token = last.match(/verify-email\?token=([^&\s]+)/)?.[1];
-      if (!token || !(await verifyEmailToken(ctx, decodeURIComponent(token))).ok) {
+      if (
+        !token ||
+        !(await verifyEmailToken(ctx, decodeURIComponent(token))).ok
+      ) {
         console.error(`Email verification failed for ${patient.email}.`);
         process.exit(1);
       }
-      await requestPhoneOtpForPendingUser(ctx, { email: patient.email, ip: "127.0.0.1" });
+      await requestPhoneOtpForPendingUser(ctx, {
+        email: patient.email,
+        ip: "127.0.0.1",
+      });
       const code = otpProvider.peekLastCode(`+91${patient.mobile}`);
-      if (!code || !(await verifyPhoneOtpAndActivate(ctx, { email: patient.email, code, ip: "127.0.0.1" })).ok) {
+      if (
+        !code ||
+        !(
+          await verifyPhoneOtpAndActivate(ctx, {
+            email: patient.email,
+            code,
+            ip: "127.0.0.1",
+          })
+        ).ok
+      ) {
         console.error(`Phone verification failed for ${patient.email}.`);
         process.exit(1);
       }
       console.info(`patient: ${patient.email}`);
     }
     // Internal accounts: one unique generated password per role (never reuses the shared one).
-    const internalPasswords = JSON.parse(process.env.LOCAL_INTERNAL_PASSWORDS ?? "{}") as Record<string, string>;
+    const internalPasswords = JSON.parse(
+      process.env.LOCAL_INTERNAL_PASSWORDS ?? "{}",
+    ) as Record<string, string>;
     for (const account of INTERNAL) {
       const internalPassword = internalPasswords[account.role];
-      if (!internalPassword || internalPassword.length < 12 || internalPassword === password) {
-        console.error(`Set a unique LOCAL_INTERNAL_PASSWORDS entry for ${account.role}.`);
+      if (
+        !internalPassword ||
+        internalPassword.length < 12 ||
+        internalPassword === password
+      ) {
+        console.error(
+          `Set a unique LOCAL_INTERNAL_PASSWORDS entry for ${account.role}.`,
+        );
         process.exit(1);
       }
       const created = await provisionPrivilegedUser(ctx, {

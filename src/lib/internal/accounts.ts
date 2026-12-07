@@ -25,14 +25,18 @@ import type { AuthorizationPrincipal } from "@/lib/identity/authorization";
  * The temporary password is returned once to the caller and is never stored in plain text or logged.
  */
 export type ManagedRole = Extract<RoleName, "ADMIN" | "STAFF">;
-export type AccountResult<T = object> = ({ ok: true } & T) | { ok: false; message: string };
+export type AccountResult<T = object> =
+  ({ ok: true } & T) | { ok: false; message: string };
 
 const REQUIRED_PERMISSION: Record<ManagedRole, PermissionName> = {
   ADMIN: "MANAGE_ADMIN_ACCOUNTS",
   STAFF: "MANAGE_STAFF_ACCOUNTS",
 };
 
-const DENIED = { ok: false as const, message: "You are not allowed to do that." };
+const DENIED = {
+  ok: false as const,
+  message: "You are not allowed to do that.",
+};
 
 export function generateTemporaryPassword(): string {
   // 24 random bytes, base64url: high entropy, no spaces, satisfies the provisional policy.
@@ -76,12 +80,29 @@ export async function createInternalAccount(
   ctx: IdentityContext,
   actor: AuthorizationPrincipal,
   input: { role: string; email: string; displayName: string },
-): Promise<AccountResult<{ userId: string; publicId: string; temporaryPassword: string }>> {
+): Promise<
+  AccountResult<{ userId: string; publicId: string; temporaryPassword: string }>
+> {
   if (!isManagedRole(input.role)) {
-    return deny(ctx, actor, "INTERNAL_ACCOUNT_CREATE", undefined, "role_not_creatable");
+    return deny(
+      ctx,
+      actor,
+      "INTERNAL_ACCOUNT_CREATE",
+      undefined,
+      "role_not_creatable",
+    );
   }
-  if (!actor.mfaCompleted || !actor.permissions.includes(REQUIRED_PERMISSION[input.role])) {
-    return deny(ctx, actor, "INTERNAL_ACCOUNT_CREATE", undefined, "missing_permission");
+  if (
+    !actor.mfaCompleted ||
+    !actor.permissions.includes(REQUIRED_PERMISSION[input.role])
+  ) {
+    return deny(
+      ctx,
+      actor,
+      "INTERNAL_ACCOUNT_CREATE",
+      undefined,
+      "missing_permission",
+    );
   }
   if (!isValidEmail(input.email) || input.displayName.trim().length < 2) {
     return { ok: false, message: "A valid email and a name are required." };
@@ -92,7 +113,8 @@ export async function createInternalAccount(
     .from(users)
     .where(eq(users.emailNormalized, emailNormalized))
     .limit(1);
-  if (existing) return { ok: false, message: "That account could not be created." };
+  if (existing)
+    return { ok: false, message: "That account could not be created." };
   const roleId = await getRoleIdByName(ctx.db, input.role);
   if (!roleId) return { ok: false, message: "Role catalog is not ready." };
 
@@ -118,7 +140,9 @@ export async function createInternalAccount(
       updatedAt: now,
       lastLoginAt: null,
     });
-    await tx.insert(userRoles).values({ userId, roleId, assignedAt: now, assignedBy: actor.userId });
+    await tx
+      .insert(userRoles)
+      .values({ userId, roleId, assignedAt: now, assignedBy: actor.userId });
   });
   await appendAuditLog(ctx, {
     actorUserId: actor.userId,
@@ -138,7 +162,13 @@ async function loadTarget(ctx: IdentityContext, userId: string) {
     .innerJoin(userRoles, eq(userRoles.userId, users.id))
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
     .where(eq(users.id, userId));
-  return rows.length === 0 ? null : { id: rows[0].id, status: rows[0].status, roles: rows.map((r) => r.role) };
+  return rows.length === 0
+    ? null
+    : {
+        id: rows[0].id,
+        status: rows[0].status,
+        roles: rows.map((r) => r.role),
+      };
 }
 
 /** Returns the managed role the actor may act on, or a refusal. Never allows self, SUPER_ADMIN or mixed-role targets. */
@@ -147,8 +177,12 @@ async function authoriseTarget(
   actor: AuthorizationPrincipal,
   action: string,
   targetUserId: string,
-): Promise<{ ok: true; role: ManagedRole; status: string } | { ok: false; message: string }> {
-  if (actor.userId === targetUserId) return deny(ctx, actor, action, targetUserId, "self");
+): Promise<
+  | { ok: true; role: ManagedRole; status: string }
+  | { ok: false; message: string }
+> {
+  if (actor.userId === targetUserId)
+    return deny(ctx, actor, action, targetUserId, "self");
   if (!actor.mfaCompleted) return deny(ctx, actor, action, targetUserId, "mfa");
   const target = await loadTarget(ctx, targetUserId);
   if (!target) return deny(ctx, actor, action, targetUserId, "not_found");
@@ -168,10 +202,16 @@ export async function setInternalAccountStatus(
   targetUserId: string,
   status: "ACTIVE" | "SUSPENDED",
 ): Promise<AccountResult> {
-  const action = status === "SUSPENDED" ? "INTERNAL_ACCOUNT_SUSPENDED" : "INTERNAL_ACCOUNT_REACTIVATED";
+  const action =
+    status === "SUSPENDED"
+      ? "INTERNAL_ACCOUNT_SUSPENDED"
+      : "INTERNAL_ACCOUNT_REACTIVATED";
   const allowed = await authoriseTarget(ctx, actor, action, targetUserId);
   if (!allowed.ok) return allowed;
-  await ctx.db.update(users).set({ status, updatedAt: ctx.now() }).where(eq(users.id, targetUserId));
+  await ctx.db
+    .update(users)
+    .set({ status, updatedAt: ctx.now() })
+    .where(eq(users.id, targetUserId));
   if (status === "SUSPENDED") await revokeAllUserSessions(ctx, targetUserId);
   await appendAuditLog(ctx, {
     actorUserId: actor.userId,
@@ -216,8 +256,10 @@ export async function listInternalAccounts(
   actor: AuthorizationPrincipal,
 ): Promise<InternalAccountRow[]> {
   const visible: string[] = [];
-  if (actor.permissions.includes("MANAGE_ADMIN_ACCOUNTS")) visible.push("SUPER_ADMIN", "ADMIN");
-  if (actor.permissions.includes("MANAGE_STAFF_ACCOUNTS")) visible.push("STAFF");
+  if (actor.permissions.includes("MANAGE_ADMIN_ACCOUNTS"))
+    visible.push("SUPER_ADMIN", "ADMIN");
+  if (actor.permissions.includes("MANAGE_STAFF_ACCOUNTS"))
+    visible.push("STAFF");
   if (visible.length === 0 || !actor.mfaCompleted) return [];
   const rows = await ctx.db
     .select({
@@ -234,5 +276,8 @@ export async function listInternalAccounts(
     .innerJoin(userRoles, eq(userRoles.userId, users.id))
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
     .where(and(inArray(roles.name, visible)));
-  return rows.map((row) => ({ ...row, role: row.role as InternalAccountRow["role"] }));
+  return rows.map((row) => ({
+    ...row,
+    role: row.role as InternalAccountRow["role"],
+  }));
 }

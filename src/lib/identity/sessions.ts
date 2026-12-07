@@ -2,9 +2,13 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { appendAuditLog, recordSecurityEvent } from "@/lib/identity/audit";
 import { isMfaRequiredForRole } from "@/config/runtime-environment";
-import type { RoleName } from "@/lib/identity/constants";
+import { INTERNAL_ROLES, type RoleName } from "@/lib/identity/constants";
 import type { IdentityContext } from "@/lib/identity/context";
-import { generateOpaqueToken, generateUuid, hashWithSecret } from "@/lib/identity/crypto";
+import {
+  generateOpaqueToken,
+  generateUuid,
+  hashWithSecret,
+} from "@/lib/identity/crypto";
 import { roles, sessions, userRoles, users } from "@/lib/identity/schema";
 
 /**
@@ -27,14 +31,17 @@ export type SessionTtl = {
 
 /**
  * Session lifetimes by role. `remember` selects the longer Remember Me policy; it never
- * applies to SUPER_ADMIN. Psychologist and patient policies differ by design.
+ * applies to an internal role (SUPER_ADMIN, ADMIN, STAFF). Psychologist and patient policies differ by design.
  */
 export function ttlForRoles(
   ctx: IdentityContext,
   roles: RoleName[],
   remember = false,
 ): SessionTtl {
-  if (roles.includes("SUPER_ADMIN")) {
+  // Every internal role (SUPER_ADMIN, ADMIN, STAFF) gets the strict short-lived policy and never "remember me".
+  if (
+    roles.some((role) => (INTERNAL_ROLES as readonly string[]).includes(role))
+  ) {
     return {
       idleMs: ctx.config.superAdminIdleMs,
       absoluteMs: ctx.config.superAdminAbsoluteMs,
@@ -88,7 +95,12 @@ export async function createSession(
     /** Password-only sign-in of a role that could be made to require MFA later. */
     passwordOnly?: boolean;
   },
-): Promise<{ sessionId: string; token: string; expiresAt: Date; absoluteExpiresAt: Date }> {
+): Promise<{
+  sessionId: string;
+  token: string;
+  expiresAt: Date;
+  absoluteExpiresAt: Date;
+}> {
   if (!ctx.config.sessionSecret) {
     throw new Error("AUTH_SESSION_SECRET_MISSING");
   }
@@ -219,7 +231,9 @@ export async function isSessionMfaCompleted(
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  return Boolean(row?.mfaCompletedAt) && !isPasswordOnlyMarker(row?.mfaCompletedAt);
+  return (
+    Boolean(row?.mfaCompletedAt) && !isPasswordOnlyMarker(row?.mfaCompletedAt)
+  );
 }
 
 export async function markSessionMfaCompleted(
@@ -305,7 +319,10 @@ export async function touchLastLogin(
     .where(eq(users.id, userId));
 }
 
-export function sessionCookieOptions(ctx: IdentityContext, maxAgeSeconds: number) {
+export function sessionCookieOptions(
+  ctx: IdentityContext,
+  maxAgeSeconds: number,
+) {
   return {
     httpOnly: true as const,
     secure: ctx.config.nodeEnv === "production",

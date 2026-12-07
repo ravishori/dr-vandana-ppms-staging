@@ -43,39 +43,70 @@ function requireLocalTarget(): string {
 function seed(): void {
   requireLocalTarget();
   const password = generateLocalQaPassword();
-  const internalPasswords = Object.fromEntries(INTERNAL_ROLES.map((role) => [role, generateLocalQaPassword()]));
-  const result = spawnSync(process.execPath, ["--import", "tsx", join("scripts", "seed-local-acceptance.ts")], {
-    stdio: ["ignore", "inherit", "inherit"],
-    env: { ...process.env, LOCAL_ACCEPTANCE_PASSWORD: password, LOCAL_INTERNAL_PASSWORDS: JSON.stringify(internalPasswords) },
-  });
+  const internalPasswords = Object.fromEntries(
+    INTERNAL_ROLES.map((role) => [role, generateLocalQaPassword()]),
+  );
+  const result = spawnSync(
+    process.execPath,
+    ["--import", "tsx", join("scripts", "seed-local-acceptance.ts")],
+    {
+      stdio: ["ignore", "inherit", "inherit"],
+      env: {
+        ...process.env,
+        LOCAL_ACCEPTANCE_PASSWORD: password,
+        LOCAL_INTERNAL_PASSWORDS: JSON.stringify(internalPasswords),
+      },
+    },
+  );
   if (result.status !== 0) {
     console.error("qa:seed failed; no credentials file was written.");
     process.exit(result.status ?? 1);
   }
   writeFileSync(
     FILE,
-    JSON.stringify({ generatedAt: new Date().toISOString(), password, internalPasswords, accounts: ACCOUNTS }, null, 2),
+    JSON.stringify(
+      {
+        generatedAt: new Date().toISOString(),
+        password,
+        internalPasswords,
+        accounts: ACCOUNTS,
+      },
+      null,
+      2,
+    ),
     { mode: 0o600 },
   );
-  console.info(`Credentials written to ${FILE} (git-ignored). The password is not printed.`);
+  console.info(
+    `Credentials written to ${FILE} (git-ignored). The password is not printed.`,
+  );
 }
 
 function credentials(): void {
   if (!existsSync(FILE)) {
-    console.info("No local QA credentials file. Run `npm run qa:seed` against a local disposable database.");
+    console.info(
+      "No local QA credentials file. Run `npm run qa:seed` against a local disposable database.",
+    );
     return;
   }
-  const data = JSON.parse(readFileSync(FILE, "utf8")) as { generatedAt: string; accounts: typeof ACCOUNTS };
+  const data = JSON.parse(readFileSync(FILE, "utf8")) as {
+    generatedAt: string;
+    accounts: typeof ACCOUNTS;
+  };
   console.info(`File: ${FILE}`);
   console.info(`Generated: ${data.generatedAt}`);
-  for (const account of data.accounts) console.info(`${account.role}: ${account.email}`);
-  console.info("Open the file locally to read the password; it is never printed here.");
+  for (const account of data.accounts)
+    console.info(`${account.role}: ${account.email}`);
+  console.info(
+    "Open the file locally to read the password; it is never printed here.",
+  );
 }
 
 function reset(): void {
   requireLocalTarget();
   rmSync(FILE, { force: true });
-  console.info("Removed the local credentials file. To reset the data, drop and recreate the disposable database, then run db:migrate:local and qa:seed.");
+  console.info(
+    "Removed the local credentials file. To reset the data, drop and recreate the disposable database, then run db:migrate:local and qa:seed.",
+  );
 }
 
 const command = process.argv[2];

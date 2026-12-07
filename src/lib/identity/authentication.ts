@@ -3,10 +3,18 @@ import { eq } from "drizzle-orm";
 import { appendAuditLog, recordSecurityEvent } from "@/lib/identity/audit";
 import { authorizationService } from "@/lib/identity/authorization";
 import { isMfaRequiredForRole } from "@/config/runtime-environment";
-import { SAFE_MESSAGES, type RoleName } from "@/lib/identity/constants";
+import {
+  INTERNAL_ROLES,
+  SAFE_MESSAGES,
+  type RoleName,
+} from "@/lib/identity/constants";
 import type { IdentityContext } from "@/lib/identity/context";
 import { hashWithSecret } from "@/lib/identity/crypto";
-import { isValidEmail, normalizeEmail, normalizeMobile } from "@/lib/identity/normalize";
+import {
+  isValidEmail,
+  normalizeEmail,
+  normalizeMobile,
+} from "@/lib/identity/normalize";
 import { loadPrincipal, userHasRole } from "@/lib/identity/principal";
 import { IDENTITY_RATE_LIMITS } from "@/lib/identity/rate-limit";
 import { mfaCredentials, roles, userRoles, users } from "@/lib/identity/schema";
@@ -100,9 +108,7 @@ export async function loginWithPassword(
   const emailNormalized = isValidEmail(identifier)
     ? normalizeEmail(identifier)
     : null;
-  const mobileNormalized = emailNormalized
-    ? null
-    : normalizeMobile(identifier);
+  const mobileNormalized = emailNormalized ? null : normalizeMobile(identifier);
   if (!emailNormalized && !mobileNormalized) {
     return {
       ok: false,
@@ -122,7 +128,8 @@ export async function loginWithPassword(
     .limit(1);
 
   const passwordOk =
-    user !== undefined && (await verifyPassword(input.password, user.passwordHash));
+    user !== undefined &&
+    (await verifyPassword(input.password, user.passwordHash));
 
   if (!user || !passwordOk) {
     await recordSecurityEvent(ctx, {
@@ -209,7 +216,11 @@ export async function loginWithPassword(
     userAgent: input.userAgent,
     mfaCompleted: !mfaRequired,
     passwordOnly: !mfaRequired && roleList.includes("PSYCHOLOGIST"),
-    remember: input.rememberMe === true && !roleList.includes("SUPER_ADMIN"),
+    remember:
+      input.rememberMe === true &&
+      !roleList.some((role) =>
+        (INTERNAL_ROLES as readonly string[]).includes(role),
+      ),
   });
   // Rotation: a login never reuses an existing session identifier.
   if (input.previousSessionToken) {
@@ -241,7 +252,11 @@ export async function loginWithPassword(
     mfaEnrolled,
     mustChangePassword: user.mustChangePassword === true,
     expiresAt: session.expiresAt,
-    remembered: input.rememberMe === true && !roleList.includes("SUPER_ADMIN"),
+    remembered:
+      input.rememberMe === true &&
+      !roleList.some((role) =>
+        (INTERNAL_ROLES as readonly string[]).includes(role),
+      ),
     absoluteExpiresAt: session.absoluteExpiresAt,
   };
 }

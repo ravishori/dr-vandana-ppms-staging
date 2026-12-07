@@ -3,7 +3,7 @@ import * as OTPAuth from "otpauth";
 
 import { appendAuditLog, recordSecurityEvent } from "@/lib/identity/audit";
 import { isMfaRequiredForRole } from "@/config/runtime-environment";
-import { SAFE_MESSAGES } from "@/lib/identity/constants";
+import { MFA_REQUIRED_ROLES, SAFE_MESSAGES } from "@/lib/identity/constants";
 import type { IdentityContext } from "@/lib/identity/context";
 import {
   decryptSecret,
@@ -16,7 +16,10 @@ import {
 import type { IdentityDb } from "@/lib/identity/db";
 import { IDENTITY_RATE_LIMITS } from "@/lib/identity/rate-limit";
 import { mfaCredentials, mfaRecoveryCodes, users } from "@/lib/identity/schema";
-import { markSessionMfaCompleted, isSessionMfaCompleted } from "@/lib/identity/sessions";
+import {
+  markSessionMfaCompleted,
+  isSessionMfaCompleted,
+} from "@/lib/identity/sessions";
 import { userHasRole } from "@/lib/identity/principal";
 
 const ISSUER = "Dr. Vandana Practice";
@@ -55,9 +58,14 @@ export async function beginMfaEnrollment(
   if (!isMfaKeyUsable(ctx.config.mfaEncryptionKey)) {
     return { ok: false, message: SAFE_MESSAGES.notConfigured };
   }
-  const requiresMfa =
-    (await userHasRole(ctx, input.userId, "PSYCHOLOGIST")) ||
-    (await userHasRole(ctx, input.userId, "SUPER_ADMIN"));
+  // Every role for which MFA is mandatory may enrol (PSYCHOLOGIST, SUPER_ADMIN, ADMIN, STAFF).
+  let requiresMfa = false;
+  for (const role of MFA_REQUIRED_ROLES) {
+    if (await userHasRole(ctx, input.userId, role)) {
+      requiresMfa = true;
+      break;
+    }
+  }
   if (!requiresMfa) {
     return { ok: false, message: SAFE_MESSAGES.unauthorized };
   }
@@ -134,10 +142,12 @@ export async function confirmMfaEnrollment(
   ctx: IdentityContext,
   input: { userId: string; code: string; timestamp?: number },
 ): Promise<
-  | { ok: true; recoveryCodes: string[] }
-  | { ok: false; message: string }
+  { ok: true; recoveryCodes: string[] } | { ok: false; message: string }
 > {
-  if (!isMfaKeyUsable(ctx.config.mfaEncryptionKey) || !ctx.config.sessionSecret) {
+  if (
+    !isMfaKeyUsable(ctx.config.mfaEncryptionKey) ||
+    !ctx.config.sessionSecret
+  ) {
     return { ok: false, message: SAFE_MESSAGES.notConfigured };
   }
   const [credential] = await ctx.db
@@ -177,8 +187,9 @@ export async function confirmMfaEnrollment(
   }
   const acceptedStep = acceptedTotpStep(timestamp, delta);
 
-  const recoveryCodes = Array.from({ length: ctx.config.recoveryCodeCount }, () =>
-    generateRecoveryCode(),
+  const recoveryCodes = Array.from(
+    { length: ctx.config.recoveryCodeCount },
+    () => generateRecoveryCode(),
   );
   const hashes = await hashRecoveryCodes(ctx, recoveryCodes);
   const now = ctx.now();
@@ -193,7 +204,10 @@ export async function confirmMfaEnrollment(
           lastVerifiedStep: acceptedStep,
         })
         .where(
-          and(eq(mfaCredentials.id, credential.id), isNull(mfaCredentials.enrolledAt)),
+          and(
+            eq(mfaCredentials.id, credential.id),
+            isNull(mfaCredentials.enrolledAt),
+          ),
         )
         .returning({ id: mfaCredentials.id });
       if (enrolled.length === 0) {
@@ -239,7 +253,10 @@ export async function verifyMfaChallenge(
     timestamp?: number;
   },
 ): Promise<{ ok: true } | { ok: false; message: string; code?: string }> {
-  if (!isMfaKeyUsable(ctx.config.mfaEncryptionKey) || !ctx.config.sessionSecret) {
+  if (
+    !isMfaKeyUsable(ctx.config.mfaEncryptionKey) ||
+    !ctx.config.sessionSecret
+  ) {
     return { ok: false, message: SAFE_MESSAGES.notConfigured };
   }
   const ipLimit = await ctx.rateLimit.consume(
@@ -248,7 +265,11 @@ export async function verifyMfaChallenge(
     IDENTITY_RATE_LIMITS.mfaVerifyIp.windowMs,
   );
   if (!ipLimit.allowed) {
-    return { ok: false, message: SAFE_MESSAGES.rateLimited, code: "RATE_LIMITED" };
+    return {
+      ok: false,
+      message: SAFE_MESSAGES.rateLimited,
+      code: "RATE_LIMITED",
+    };
   }
   if (await isSessionMfaCompleted(ctx, input.sessionId)) {
     return { ok: false, message: SAFE_MESSAGES.unauthorized };

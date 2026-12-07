@@ -12,10 +12,13 @@ import type { IdentityDb } from "@/lib/identity/db";
 import { permissions, rolePermissions, roles } from "@/lib/identity/schema";
 
 const ROLE_DESCRIPTIONS: Record<RoleName, string> = {
-  SUPER_ADMIN: "Platform and practice configuration. No automatic clinical access.",
-  ADMIN: "Operational administration: error investigation, reports, appointment overview, STAFF accounts. No system configuration.",
+  SUPER_ADMIN:
+    "Platform and practice configuration. No automatic clinical access.",
+  ADMIN:
+    "Operational administration: error investigation, reports, appointment overview, STAFF accounts. No system configuration.",
   PSYCHOLOGIST: "Practice operations for the psychologist.",
-  STAFF: "Front-desk operations only: limited appointment view and message status.",
+  STAFF:
+    "Front-desk operations only: limited appointment view and message status.",
   PATIENT: "Own-resource access through ownership rules.",
 };
 
@@ -31,22 +34,29 @@ const PERMISSION_DESCRIPTIONS: Record<PermissionName, string> = {
   VIEW_AUDIT_LOGS: "View the error log in the practice portal.",
   MANAGE_SYSTEM_SETTINGS: "Manage system configuration.",
   VIEW_ERRORS: "View the error log (sanitised summary).",
-  RESOLVE_ERRORS: "Acknowledge, resolve or ignore errors and add resolution notes.",
-  VIEW_ERROR_TECHNICAL_DETAILS: "View stack frames and technical metadata of errors.",
+  RESOLVE_ERRORS:
+    "Acknowledge, resolve or ignore errors and add resolution notes.",
+  VIEW_ERROR_TECHNICAL_DETAILS:
+    "View stack frames and technical metadata of errors.",
   VIEW_SECURITY_LOGS: "View security events and the audit log.",
   VIEW_ADMIN_ACTIVITY: "View the administrative activity history.",
   VIEW_SYSTEM_HEALTH: "View system health indicators.",
   VIEW_REPORTS: "View operational reports (counts only).",
-  VIEW_ALL_APPOINTMENTS: "View all appointments with limited patient information.",
+  VIEW_ALL_APPOINTMENTS:
+    "View all appointments with limited patient information.",
   VIEW_MESSAGE_STATUS: "View message delivery status (no addresses or text).",
   MANAGE_STAFF_ACCOUNTS: "Create, suspend and reset STAFF accounts.",
-  MANAGE_ADMIN_ACCOUNTS: "Create, suspend and reset ADMIN accounts (SUPER_ADMIN only).",
-  VIEW_FRONTDESK_APPOINTMENTS: "View today's and upcoming appointments for the front desk.",
+  MANAGE_ADMIN_ACCOUNTS:
+    "Create, suspend and reset ADMIN accounts (SUPER_ADMIN only).",
+  VIEW_FRONTDESK_APPOINTMENTS:
+    "View today's and upcoming appointments for the front desk.",
   VIEW_CLINICAL_RECORDS: "View clinical records (Option C — not granted).",
-  VIEW_PRIVATE_CLINICAL_NOTES: "View private clinical notes (Option C — not granted).",
+  VIEW_PRIVATE_CLINICAL_NOTES:
+    "View private clinical notes (Option C — not granted).",
   MANAGE_CLINICAL_NOTES: "Manage clinical notes (Option C — not granted).",
   VIEW_CLINICAL_DOCUMENTS: "View clinical documents (Option C — not granted).",
-  MANAGE_CLINICAL_DOCUMENTS: "Manage clinical documents (Option C — not granted).",
+  MANAGE_CLINICAL_DOCUMENTS:
+    "Manage clinical documents (Option C — not granted).",
 };
 
 /** Default grants for a NEW permission row. Existing grants are never changed by seeding (a SUPER_ADMIN may have edited them). */
@@ -67,7 +77,10 @@ const ADMIN_DEFAULTS = new Set<PermissionName>([
   "VIEW_MESSAGE_STATUS",
   "MANAGE_STAFF_ACCOUNTS",
 ]);
-const STAFF_DEFAULTS = new Set<PermissionName>(["VIEW_FRONTDESK_APPOINTMENTS", "VIEW_MESSAGE_STATUS"]);
+const STAFF_DEFAULTS = new Set<PermissionName>([
+  "VIEW_FRONTDESK_APPOINTMENTS",
+  "VIEW_MESSAGE_STATUS",
+]);
 
 /**
  * Idempotent: creates any missing role or permission and grants a permission only when that permission row is created now
@@ -77,19 +90,43 @@ export async function seedIdentityCatalog(
   db: IdentityDb,
   now: Date,
 ): Promise<void> {
-  const existingRoles = new Set((await db.select({ name: roles.name }).from(roles)).map((row) => row.name));
-  const missingRoles = (Object.keys(ROLE_DESCRIPTIONS) as RoleName[]).filter((name) => !existingRoles.has(name));
+  const existingRoles = new Set(
+    (await db.select({ name: roles.name }).from(roles)).map((row) => row.name),
+  );
+  const missingRoles = (Object.keys(ROLE_DESCRIPTIONS) as RoleName[]).filter(
+    (name) => !existingRoles.has(name),
+  );
   if (missingRoles.length > 0) {
-    await db.insert(roles).values(
-      missingRoles.map((name) => ({ id: generateUuid(), name, description: ROLE_DESCRIPTIONS[name], createdAt: now })),
-    );
+    await db
+      .insert(roles)
+      .values(
+        missingRoles.map((name) => ({
+          id: generateUuid(),
+          name,
+          description: ROLE_DESCRIPTIONS[name],
+          createdAt: now,
+        })),
+      );
   }
 
-  const existingPermissions = new Set((await db.select({ name: permissions.name }).from(permissions)).map((row) => row.name));
+  const existingPermissions = new Set(
+    (await db.select({ name: permissions.name }).from(permissions)).map(
+      (row) => row.name,
+    ),
+  );
   const wanted: { name: PermissionName; clinical: boolean }[] = [
-    ...PRACTICE_PERMISSIONS.map((name) => ({ name: name as PermissionName, clinical: false })),
-    ...ADMIN_PERMISSIONS.map((name) => ({ name: name as PermissionName, clinical: false })),
-    ...CLINICAL_PERMISSIONS.map((name) => ({ name: name as PermissionName, clinical: true })),
+    ...PRACTICE_PERMISSIONS.map((name) => ({
+      name: name as PermissionName,
+      clinical: false,
+    })),
+    ...ADMIN_PERMISSIONS.map((name) => ({
+      name: name as PermissionName,
+      clinical: false,
+    })),
+    ...CLINICAL_PERMISSIONS.map((name) => ({
+      name: name as PermissionName,
+      clinical: true,
+    })),
   ];
   const created = wanted.filter((item) => !existingPermissions.has(item.name));
   if (created.length > 0) {
@@ -105,11 +142,16 @@ export async function seedIdentityCatalog(
   }
   if (created.length === 0 && missingRoles.length === 0) return;
 
-  const roleByName = new Map((await db.select().from(roles)).map((row) => [row.name, row]));
-  const permissionByName = new Map((await db.select().from(permissions)).map((row) => [row.name, row]));
+  const roleByName = new Map(
+    (await db.select().from(roles)).map((row) => [row.name, row]),
+  );
+  const permissionByName = new Map(
+    (await db.select().from(permissions)).map((row) => [row.name, row]),
+  );
   const defaultsFor = (name: PermissionName): RoleName[] => {
     const holders: RoleName[] = [];
-    if (!CLINICAL_PERMISSIONS.includes(name as never)) holders.push("SUPER_ADMIN");
+    if (!CLINICAL_PERMISSIONS.includes(name as never))
+      holders.push("SUPER_ADMIN");
     if (PSYCHOLOGIST_DEFAULTS.has(name)) holders.push("PSYCHOLOGIST");
     if (ADMIN_DEFAULTS.has(name)) holders.push("ADMIN");
     if (STAFF_DEFAULTS.has(name)) holders.push("STAFF");
