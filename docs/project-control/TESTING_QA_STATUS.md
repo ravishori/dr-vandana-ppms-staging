@@ -74,6 +74,7 @@ Reports exist only as console output or temporary logs unless a path is shown; t
 | 2026-11-30 | `150615f` | local Windows, Node 24.15, PGlite; disposable PostgreSQL 18.6 | S2-A targeted hardening: default `npm test` 932/932 (an earlier run failed one manifest-count assertion, fixed in the same commit); `npm run test:pg` 7 files 37 tests 0 skipped; typecheck, lint (2 pre-existing warnings), docs:validate, build, qa:validate pass | 932 | 0 | 0 | scratchpad logs (temporary) |
 
 | 2026-12-07 | `feature/ppms-observability-and-docs` (uncommitted at the time of the run; committed afterwards) | local Windows, Node 24.15, PGlite; disposable PostgreSQL 18.6 | observability and documentation work: `npm test` 989/989; `npm run test:pg` 11 files, 43 tests, 0 skipped; typecheck pass; lint 0 errors (2 existing warnings); production build pass; docs and QA validation pass | 989 | 0 | 0 | scratchpad logs (temporary) |
+| 2026-12-07 | `40305c2` | local Windows, Node 24, PGlite | full `npm test` (97 files, concurrency 3), run after fixing 3 failures found by the first run at the same code (two test-tag errors of mine and one stale expectation); separately `test:pg` on disposable local PostgreSQL 18.6: 12 files, 46 tests, 0 skipped, 0 failed, including `rbac-migration.pg.test.ts` (fresh install, re-seed, edit survival, constraints, down refusal and rollback, re-apply); the two test-file edits made after the pg run did not touch pg tests | 1021 | 0 | 0 | temporary log file (not saved) |
 
 ## M14 S5 mutation checks (manual, on a temporary copy of the source, restored byte-identical afterwards)
 Lock removed from the configuration write: caught (4 failing tests). Stale-revision check removed: caught (1). Audit call removed: caught (1). Both duplicate-closure checks removed: caught (1, via the unique index path). Two mutants survived and are equivalent: swallowing an audit error (PostgreSQL aborts the transaction after any failed statement, so the change still rolls back) and removing only the second of two overlapping duplicate checks.
@@ -112,12 +113,17 @@ Test files: 62 under `src` (via `npm run docs:audit`). Areas with tests: identit
 appointment booking/lifecycle/availability/concurrency/patient portal, notifications, staging seed, local guards, dev-tooling guard, practice overview, appointment form, Ask AI knowledge.
 Not covered: browser end-to-end automation, HTTP-level API tests, cross-origin CSRF tests, load tests, accessibility audit, production HTTPS.
 
+## Administrative RBAC checks, 2026-12-07 (synthetic data, loopback only)
+- **Mutation checks** (temporary edits, restored): removing the technical-detail restriction and removing the grantable-permission check each made the RBAC tests fail (2 failures), then pass after restore.
+- **Live browser** (local dev server, disposable database): SUPER_ADMIN, ADMIN and STAFF each signed in, enrolled an authenticator with a generated code, verified, and reached their portal; all nine super-admin pages and seven admin pages returned 200; a SUPER_ADMIN created an ADMIN account (temporary password shown once, change pending); a STAFF password at the ADMIN login gave the generic refusal; with only a STAFF session every admin and super-admin page redirected to login; ADMIN's error detail hid stack, exception type and context while SUPER_ADMIN saw them. The live check found two defects (internal-role MFA enrolment, internal-role session lifetime), fixed with regression tests.
+- **Not executed**: suspend, reactivate and reset through the browser (service-level tests only); a direct Server Action call as the wrong role (covered by service tests and a static check, not by invoking the actions); accessibility and mobile checks.
+
 ## Gates last observed
 | Check | Last observed result | Commit |
 |---|---|---|
-| TypeScript | clean | `50b77c1` |
-| Lint | 0 errors, 2 warnings (project-wide, pre-existing) | `50b77c1` |
-| Production build | succeeded; PPMS routes present | `50b77c1` |
-| `npm run docs:validate` | OK (consistency only) | `50b77c1` |
-| `npm run qa:validate` | OK: 50 cases (7 executed, 43 planned) | `50b77c1` |
+| TypeScript | clean | `40305c2` |
+| Lint | 0 errors, 2 warnings (project-wide, pre-existing) | `40305c2` |
+| Production build | succeeded at `6adf57d`; not re-run after later test-only and documentation edits | `6adf57d` |
+| `npm run docs:validate` | OK (consistency only) | `40305c2` |
+| `npm run qa:validate` | OK: 189 cases (146 executed, 43 planned) | `40305c2` |
 | `npm run test:network` | exit 0 (live internet) | `50b77c1` |
