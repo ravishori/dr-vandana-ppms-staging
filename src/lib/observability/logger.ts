@@ -1,4 +1,16 @@
+import { redactPayload } from "@/lib/observability/error-redaction";
+import { writeLogLine } from "@/lib/observability/file-logger";
 import type { ErrorEvent } from "@/lib/observability/error-types";
+
+/** Local file copy (Node runtime only; never throws; off in tests and by default in production). */
+function writeToLogFile(level: string, line: string): void {
+  try {
+    if (process.env.NEXT_RUNTIME === "edge") return;
+    writeLogLine(level, line);
+  } catch {
+    // logging must never throw
+  }
+}
 
 export type LogLevel = "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
 
@@ -32,8 +44,9 @@ export function logStructured(
   const line = JSON.stringify({
     timestamp: new Date().toISOString(),
     level,
-    ...payload,
+    ...(redactPayload(payload) as Record<string, unknown>),
   });
+  writeToLogFile(level, line);
 
   try {
     if (level === "ERROR" || level === "CRITICAL") {

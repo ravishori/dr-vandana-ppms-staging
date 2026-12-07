@@ -2,6 +2,9 @@
 
 Chronological, newest first. Dates are commit dates (IST). Hashes are on `integration/ppms-phase1`.
 
+## 2026-12-07
+- Observability and living documentation (branch `feature/ppms-observability-and-docs`): migration `0013_error_events` (database error log with aggregation); redacted structured logging to daily rotating files; correlation IDs in middleware and the error endpoint; browser error and unhandled-rejection capture; Errors page in the practice portal; `npm run errors:purge`; exception text is no longer logged in production or stored. New documents: local development guide, roles and permissions, architecture overview, API endpoint registry, known issues, technical debt register, audit history, documentation maintenance rules; CLAUDE.md project instructions; `.env.example` logging variables; `.qa-credentials.example.json`. Tests: 22 TC-OBS cases (unit, PGlite, real PostgreSQL); 989 unit tests and 43 PostgreSQL tests passed locally. Reason: one place to run, debug, audit and extend the project.
+
 ## 2026-11-30
 - S2-A final remediation (branch `fix/ppms-s2-a-final-remediation`): F-1 migration `0012_s2a_history_insert_guard_owner` (guard requires the history-writer owner as the executing role); F-2 migration 0011 rewritten as one atomic statement; F-3 metadata normalised to plain JSON before filtering. Evidence: `S2_A_FINAL_REMEDIATION_REPORT.md`.
 - S2-A targeted hardening (branch `fix/ppms-s2-a-targeted-hardening`): migration `0011_s2a_audit_metadata_identity_hardening` (functions only): database-derived `actor_identity_source`, recursive metadata guard (database and application), fixed search paths and schema-qualified references for every S2-A function and `enquiry_require_user`; verification checks for fixed search paths (all overloads) and a behavioural metadata probe; real-PostgreSQL shadowing tests with a before-and-after demonstration. Evidence: `S2_A_TARGETED_HARDENING_REPORT.md`.

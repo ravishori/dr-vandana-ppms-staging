@@ -6,9 +6,9 @@ import {
   getClientIpFromHeaders,
 } from "@/lib/appointment-abuse";
 import { reportException } from "@/lib/observability/error-handler";
+import { acceptCorrelationId } from "@/lib/observability/error-redaction";
 import { logStructured } from "@/lib/observability/logger";
 import {
-  sanitizeErrorText,
   sanitizeOperation,
   sanitizeRoute,
 } from "@/lib/observability/error-sanitizer";
@@ -98,23 +98,27 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ ok: false }, { status: 400 });
     }
 
+    const correlationId = acceptCorrelationId(request.headers.get("x-correlation-id"));
     const reported = await reportException({
+      correlationId,
+      httpMethod: "POST",
       source: "FRONTEND",
       // Frontend cannot escalate to CRITICAL.
       severity: "ERROR",
       code: "FRONTEND_RUNTIME_ERROR",
-      message: sanitizeErrorText(
-        parsed.data.message ?? "A frontend runtime error occurred.",
-        400,
-      ),
+      // the browser's text is never stored (it can contain what a user typed); the operation label says what happened
+      message: "A frontend runtime error occurred.",
       route: sanitizeRoute(parsed.data.route),
       operation: sanitizeOperation(parsed.data.operation) ?? "frontend",
     });
 
-    return Response.json({
-      ok: true,
-      correlationId: reported.correlationId,
-    });
+    return Response.json(
+      {
+        ok: true,
+        correlationId: reported.correlationId,
+      },
+      { headers: { "x-correlation-id": reported.correlationId } },
+    );
   } catch {
     return Response.json({ ok: false }, { status: 500 });
   }

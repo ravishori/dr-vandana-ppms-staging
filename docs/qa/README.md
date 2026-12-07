@@ -12,6 +12,7 @@ actually run, with the exact commit SHA of every executed result. `npm run qa:va
 | `PAT` | Patient management | `test-cases/patients.md` |
 | `APT` | Practice appointment operations | `test-cases/appointments.md` |
 | `NTF` | Appointment notifications and communication | `test-cases/notifications.md` |
+| `OBS` | Error management and observability | `test-cases/observability.md` |
 | `ENQ` | Enquiry and appointment-request modules A and B (design `ENQUIRY_MODULES_AB_TECHNICAL_DESIGN.md` section 10) | `test-cases/enquiry.md` |
 
 Automated tests carry their ID at the start of the test title, for example `it("[TC-AVL-001] a booking racing ...")`.

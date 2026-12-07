@@ -25,9 +25,10 @@ describe("migration ownership, ordering and runner scope (S1-13)", () => {
       assert.ok(["identity", "appointments", "enquiry"].includes(owner), file);
       assert.ok(existsSync(join(process.cwd(), "drizzle", file.replace(/\.sql$/, ".down.sql"))), `${file} has a down file`);
     }
-    // only the enquiry migration belongs to the enquiry owner, and it is the last one
+    // the enquiry migrations are one contiguous block (0009 to 0012)
     assert.deepEqual(MIGRATION_MANIFEST.filter((m) => m.owner === "enquiry").map((m) => m.file), ["0009_enquiry_core.sql", "0010_audit_integrity_confirmation_history.sql", "0011_s2a_audit_metadata_identity_hardening.sql", "0012_s2a_history_insert_guard_owner.sql"]);
-    assert.equal(MIGRATION_MANIFEST.at(-1)?.owner, "enquiry");
+    const enquiryIndexes = MIGRATION_MANIFEST.map((m, i) => (m.owner === "enquiry" ? i : -1)).filter((i) => i >= 0);
+    assert.deepEqual(enquiryIndexes, enquiryIndexes.map((_, i) => enquiryIndexes[0] + i), "contiguous");
     // a stray SQL file that is not a numbered migration or a down file is flagged
     const stray = readdirSync(join(process.cwd(), "drizzle")).filter((name) => !/^\d{4}_.*(\.down)?\.sql$/.test(name));
     assert.deepEqual(stray, []);

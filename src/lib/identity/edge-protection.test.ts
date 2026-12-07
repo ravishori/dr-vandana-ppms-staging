@@ -11,11 +11,12 @@ import { config, middleware } from "@/middleware";
 const ORIGIN = "https://drvandana.example.test";
 const LEGACY_COOKIE = "drvandana_portal_session";
 
-function call(path: string, cookies: Record<string, string> = {}) {
+function call(path: string, cookies: Record<string, string> = {}, extraHeaders: Record<string, string> = {}) {
   const cookie = Object.entries(cookies)
     .map(([k, v]) => `${k}=${v}`)
     .join("; ");
-  return middleware(new NextRequest(`${ORIGIN}${path}`, cookie ? { headers: { cookie } } : undefined));
+  const headers = { ...(cookie ? { cookie } : {}), ...extraHeaders };
+  return middleware(new NextRequest(`${ORIGIN}${path}`, Object.keys(headers).length > 0 ? { headers } : undefined));
 }
 
 const passes = (res: Response) => res.headers.get("x-middleware-next") === "1";
@@ -27,8 +28,20 @@ const withSession = { [PRACTICE_SESSION_COOKIE]: "synthetic-session-token" };
 const withPatientSession = { [PATIENT_SESSION_COOKIE]: "synthetic-session-token" };
 
 describe("edge protection: matcher and public site", () => {
-  it("matches only the private portal prefixes", () => {
-    assert.deepEqual([...config.matcher].sort(), ["/patient/:path*", "/psychologist/:path*", "/super-admin/:path*"]);
+  it("matches only the private portal prefixes and the internal error endpoint (which only gets a correlation id)", () => {
+    assert.deepEqual([...config.matcher].sort(), ["/api/internal/:path*", "/patient/:path*", "/psychologist/:path*", "/super-admin/:path*"]);
+  });
+
+  it("adds a correlation id to matched requests, keeps a safe caller-supplied one, replaces an unsafe one, and forwards it to the route", () => {
+    const fresh = call("/psychologist/practice/login");
+    assert.match(fresh.headers.get("x-correlation-id") ?? "", /^REQ-[0-9a-f]{16}$/);
+    const kept = call("/api/internal/errors", {}, { "x-correlation-id": "CLI-abcdef0123456789" });
+    assert.equal(kept.headers.get("x-correlation-id"), "CLI-abcdef0123456789");
+    assert.equal(kept.headers.get("x-middleware-request-x-correlation-id"), "CLI-abcdef0123456789", "forwarded to the route as a request header");
+    const unsafe = call("/api/internal/errors", {}, { "x-correlation-id": "bad id <script>" });
+    assert.match(unsafe.headers.get("x-correlation-id") ?? "", /^REQ-/);
+    const redirect = call("/patient/dashboard");
+    assert.match(redirect.headers.get("x-correlation-id") ?? "", /^REQ-/, "redirects carry it too");
   });
 
   it("passes public site paths straight through, with no redirect and no private headers", () => {

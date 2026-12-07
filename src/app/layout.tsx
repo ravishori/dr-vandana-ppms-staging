@@ -4,6 +4,7 @@ import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
 
 import { SkipToContent } from "@/components/a11y/SkipToContent";
+import { ClientErrorListener } from "@/components/observability/ClientErrorListener";
 import { SiteShell } from "@/components/layout/SiteShell";
 import { themeBootstrapScript } from "@/components/theme/theme-bootstrap";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
@@ -89,6 +90,7 @@ export default function RootLayout({
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: themeBootstrapScript }}
         />
+        <ClientErrorListener />
         <ThemeProvider>
           <SkipToContent />
           <SiteShell>{children}</SiteShell>

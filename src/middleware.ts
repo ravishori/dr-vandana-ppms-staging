@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { PATIENT_SESSION_COOKIE, PRACTICE_SESSION_COOKIE } from "@/lib/identity/constants";
+import { acceptCorrelationId } from "@/lib/observability/error-redaction";
 
 /**
  * Edge protection for the private portals (PPMS component 4).
@@ -49,7 +50,29 @@ function redirectPrivate(path: string, request: NextRequest): NextResponse {
   return withPrivateHeaders(NextResponse.redirect(new URL(path, request.url)));
 }
 
+/**
+ * Every request that reaches the middleware gets a correlation id (a safe caller-supplied one is kept). It is forwarded to the
+ * route handlers and server code as the x-correlation-id request header and returned on the response, so one id ties together the
+ * browser report, the server log line and the database error row.
+ */
 export function middleware(request: NextRequest) {
+  const correlationId = acceptCorrelationId(request.headers.get("x-correlation-id")) ?? `REQ-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  const response = route(request);
+  if (response.headers.get("x-middleware-next") === "1") {
+    const forwarded = new Headers(request.headers);
+    forwarded.set("x-correlation-id", correlationId);
+    const next = NextResponse.next({ request: { headers: forwarded } });
+    response.headers.forEach((value, key) => {
+      if (!key.startsWith("x-middleware-")) next.headers.set(key, value);
+    });
+    next.headers.set("x-correlation-id", correlationId);
+    return next;
+  }
+  response.headers.set("x-correlation-id", correlationId);
+  return response;
+}
+
+function route(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
 
   if (pathname === "/patient" || pathname.startsWith("/patient/")) {
@@ -90,5 +113,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/psychologist/:path*", "/patient/:path*", "/super-admin/:path*"],
+  matcher: ["/psychologist/:path*", "/patient/:path*", "/super-admin/:path*", "/api/internal/:path*"],
 };

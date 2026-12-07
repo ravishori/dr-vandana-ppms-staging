@@ -31,6 +31,8 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # env files (can opt-in for committing if needed)
+# local application logs (error and app log files)
+/logs/
 .env*
 !.env.example
 

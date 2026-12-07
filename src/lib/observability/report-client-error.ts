@@ -1,5 +1,7 @@
 "use client";
 
+import { createClientCorrelationId } from "@/lib/observability/client-error-capture";
+
 type ClientErrorReport = {
   message?: string;
   route?: string;
@@ -24,6 +26,8 @@ export async function reportClientError(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        // the same id travels browser -> middleware -> route -> log and database
+        "x-correlation-id": createClientCorrelationId(),
       },
       body: JSON.stringify({
         code: "FRONTEND_RUNTIME_ERROR",

@@ -7,9 +7,10 @@ import type {
   ReportExceptionResult,
 } from "@/lib/observability/error-types";
 import { sendErrorAlertEmail } from "@/lib/observability/error-mailer";
+import { persistErrorEvent } from "@/lib/observability/error-store";
+import { acceptCorrelationId, categoryForCode, sanitizeMetadata, sanitizeStack } from "@/lib/observability/error-redaction";
 import { logErrorEvent, logStructured } from "@/lib/observability/logger";
 import {
-  safeDevStack,
   safeErrorMessage,
   safeErrorName,
   sanitizeErrorText,
@@ -54,6 +55,10 @@ function defaultMessage(code: ErrorCode, error: unknown): string {
   if (fromError) {
     return fromError;
   }
+  return genericMessage(code);
+}
+
+function genericMessage(code: ErrorCode): string {
   switch (code) {
     case "SMTP_DELIVERY_FAILED":
       return "Email delivery failed.";
@@ -72,12 +77,15 @@ function defaultMessage(code: ErrorCode, error: unknown): string {
  * Normalize an arbitrary exception into a privacy-safe ErrorEvent.
  */
 export function normalizeError(input: ReportExceptionInput): ErrorEvent {
-  const correlationId = createCorrelationId();
+  const correlationId = acceptCorrelationId(input.correlationId) ?? createCorrelationId();
   const eventId = createCorrelationId().replace("ERR-", "EVT-");
   const severity =
     input.severity ?? defaultSeverity(input.source, input.code);
+  // In production the text of an exception is never logged or emailed (it can carry data no pattern recognises); during
+  // development its sanitised text helps debugging.
   const message = sanitizeErrorText(
-    input.message ?? defaultMessage(input.code, input.error),
+    input.message ??
+      (process.env.NODE_ENV === "production" ? genericMessage(input.code) : defaultMessage(input.code, input.error)),
     400,
   );
 
@@ -92,6 +100,13 @@ export function normalizeError(input: ReportExceptionInput): ErrorEvent {
     operation: sanitizeOperation(input.operation),
     environment: resolveEnvironment(),
     correlationId,
+    storedMessage: sanitizeErrorText(input.message ?? genericMessage(input.code), 400),
+    category: categoryForCode(input.code),
+    httpMethod: typeof input.httpMethod === "string" && /^[A-Z]{3,7}$/.test(input.httpMethod) ? input.httpMethod : undefined,
+    httpStatus: Number.isInteger(input.httpStatus) && (input.httpStatus as number) >= 100 && (input.httpStatus as number) <= 599 ? input.httpStatus : undefined,
+    exceptionType: input.error === undefined ? undefined : safeErrorName(input.error),
+    sanitizedStack: sanitizeStack(input.error),
+    metadata: sanitizeMetadata(input.metadata),
   };
 }
 
@@ -105,8 +120,10 @@ export async function reportException(
   try {
     const event = normalizeError(input);
     logErrorEvent(event);
+    // Database copy: independent of the file log written by logErrorEvent; a failure here is silent and never recursive.
+    await persistErrorEvent(event);
 
-    const stack = safeDevStack(input.error);
+    const stack = process.env.NODE_ENV === "production" ? undefined : sanitizeStack(input.error, 1200);
     if (stack) {
       logStructured("DEBUG", {
         correlationId: event.correlationId,

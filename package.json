@@ -19,6 +19,7 @@
     "qa:reset": "tsx scripts/qa.ts reset",
     "db:seed:staging": "tsx scripts/seed-staging.ts",
     "notifications:process": "tsx scripts/process-notifications.ts",
+    "errors:purge": "tsx scripts/purge-error-events.ts",
     "identity:gates": "tsx scripts/check-identity-production-gates.ts",
     "production:gates": "tsx scripts/check-production-gates.ts",
     "curriculum:qa": "tsx scripts/run-curriculum-qa.ts",

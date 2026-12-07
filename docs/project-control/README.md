@@ -3,6 +3,9 @@
 This folder is the project's engineering memory. It records what exists, what was verified, and what is decided, based on
 repository evidence – not on chat history or estimates. If a document and the code disagree, the code wins: fix the document.
 
+## Index of living documents
+`PPMS_CURRENT_DEVELOPMENT_STATUS.md`, `PROJECT_FEATURE_REGISTER.md`, `ARCHITECTURE_OVERVIEW.md`, `API_ENDPOINT_REGISTRY.md`, `DATABASE_STATUS.md`, `TESTING_QA_STATUS.md`, `SECURITY_STATUS.md`, `KNOWN_ISSUES.md`, `TECHNICAL_DEBT_REGISTER.md`, `CHANGELOG.md`, `AUDIT_HISTORY.md`, `DOCUMENTATION_MAINTENANCE.md`; setup and access: `docs/development/LOCAL_DEVELOPMENT_GUIDE.md`, `docs/security/USER_ROLES_AND_PERMISSIONS.md`.
+
 ## Where the code lives
 PPMS work is on branch `integration/ppms-phase1` (git worktree `C:\Users\ravin\dr-vandana-ppms`, same repository as
 `D:\ravishori\Dr-vandana`, whose own checkout is on a different branch). Private mirror: `ravishori/dr-vandana-ppms-staging`.
