@@ -23,6 +23,6 @@ A full audit is needed only for cross-cutting changes (authentication, authorisa
 | 2026-11-30 | Stage 1 independent security audit | `ee8da71` | independent reviewer | `STAGE1_INDEPENDENT_SECURITY_AUDIT.md` | remediated and re-verified (`STAGE1_INDEPENDENT_REMEDIATION_VERIFICATION.md`) |
 | 2026-11-30 | S2-A independent acceptance audit | `46c608a` | independent reviewer | three findings (F-1 to F-3) | corrected in `12f2b8e`; a fresh acceptance audit has **not** been done |
 | 2026-11-30 | Development progress audit | `12f2b8e` | engineering (self-assessment) | `PPMS_CURRENT_DEVELOPMENT_STATUS.md` | – |
-| 2026-12-07 | Observability and documentation work (self-review; **not independent**) | this branch | engineering | error logging implemented and tested; KI-009 to KI-011 recorded | independent review pending |
+| 2026-12-07 | Observability and documentation work (self-review; **not independent**) | 05429b6 | engineering | error logging implemented and tested; KI-009 to KI-011 recorded | independent review pending |
 
 Changes since the previous review are listed in `CHANGELOG.md` (newest first). Nothing in this file is evidence that a test passed: results are recorded in `TESTING_QA_STATUS.md`.
